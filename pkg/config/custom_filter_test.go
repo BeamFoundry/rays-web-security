@@ -27,7 +27,7 @@ type TestCustomFilter struct {
 
 var _ SecurityFilter = &TestCustomFilter{}
 
-var _ BeamPostConstructWithContext = &TestCustomFilter{}
+var _ BeamPrototypeWithContext = &TestCustomFilter{}
 
 func (this *TestCustomFilter) WithContext(ctx context.Context) Error {
 	if ct := ctx.Value(PrototypeContextParentInstance); ct != nil {
@@ -63,7 +63,7 @@ type AlwaysAcceptSecurityFilter struct {
 
 var _ SecurityFilter = &AlwaysAcceptSecurityFilter{}
 
-var _ BeamPostConstructWithContext = &AlwaysAcceptSecurityFilter{}
+var _ BeamPrototypeWithContext = &AlwaysAcceptSecurityFilter{}
 
 func (this *AlwaysAcceptSecurityFilter) WithContext(_ context.Context) Error {
 	return nil
