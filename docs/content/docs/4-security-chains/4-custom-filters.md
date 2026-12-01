@@ -5,20 +5,32 @@ weight: 4
 
 # Custom Filters
 
-While Rays Web Security provides robust out-of-the-box mechanisms like Form Login and Basic Authentication, you may occasionally need to implement proprietary authentication flows (e.g., verifying a specific API key header, an internal SSO token, or an OAuth JWT).
+While Rays Web Security provides robust out-of-the-box mechanisms like Form Login and Basic Authentication, you may
+occasionally need to implement proprietary authentication flows (e.g., verifying a specific API key header, an internal
+SSO token, or an OAuth JWT).
 
-Custom filters are registered using the `AddCustomSecurityFilter(name string, obj any)` method on `HttpSecurityBuilder`, or fluently using `With()`.
+Custom filters are registered using the `AddCustomSecurityFilter(name string, obj any)` method on `HttpSecurityBuilder`,
+or fluently using `With()`.
 
 > **Important:** Custom filters are always evaluated **before** global filters (like BasicAuth or FormLogin).
 
 ## How Custom Filters Work
 
-Rather than requiring you to manually instantiate filter structs directly in your configuration methods, Rays Web Security allows custom filters to be defined as **Prototype Beams** managed by the Rays IoC container. This allows filters to easily inject dependencies (services, encoders, database clients, loggers) via `@:"Inject"` tags.
+Rather than requiring you to manually instantiate filter structs directly in your configuration methods, Rays Web
+Security allows custom filters to be defined as **Prototype Beams** managed by the Rays IoC container. This allows
+filters to easily inject dependencies (services, encoders, database clients, loggers) via `@:"Inject"` tags.
 
 Filter registration involves two cooperating parts:
 
-1. **Configuring the Security Chain (`With` and `AddCustomSecurityFilter`)**: In your `HttpSecurity` configuration, you register a filter identifier (name) and an arbitrary configuration struct pointer using `AddCustomSecurityFilter(name, obj)`—either directly or fluently via the `With()` method on `HttpSecurityBuilder`. This populates an internal `map[string]any` in `HttpSecurity`, retrievable via `httpSecurity.SecurityFilters()`.
-2. **Contextual Filter Activation (`WithContext`)**: Your custom filter struct implements the Rays `BeamPostConstructWithContext` interface (`WithContext(ctx context.Context) Error`) and is scoped as a `Prototype`. When Rays prepares to inject candidate filters into `HttpSecurity`, it invokes `WithContext()`. The filter retrieves the parent `*HttpSecurity` from the context, checks `httpSecurity.SecurityFilters()` for its name and type, and decides whether it is needed for that chain.
+1. **Configuring the Security Chain (`With` and `AddCustomSecurityFilter`)**: In your `HttpSecurity` configuration, you
+   register a filter identifier (name) and an arbitrary configuration struct pointer using
+   `AddCustomSecurityFilter(name, obj)`—either directly or fluently via the `With()` method on `HttpSecurityBuilder`. This
+   populates an internal `map[string]any` in `HttpSecurity`, retrievable via `httpSecurity.SecurityFilters()`.
+2. **Contextual Filter Activation (`WithContext`)**: Your custom filter struct implements the Rays
+   `BeamPrototypeWithContext` interface (`WithContext(ctx context.Context) Error`) and is scoped as a `Prototype`.
+   When Rays prepares to inject candidate filters into `HttpSecurity`, it invokes `WithContext()`. The filter retrieves the
+   parent `*HttpSecurity` from the context, checks `httpSecurity.SecurityFilters()` for its name and type, and decides
+   whether it is needed for that chain.
 
 If `WithContext()` returns `nil`, Rays injects the filter into the chain. If it returns an `Error`, the filter is excluded from that specific `HttpSecurity`.
 
@@ -87,7 +99,7 @@ func (this *SecurityConfig) HttpSecurity() *HttpSecurity {
 To implement a custom filter that integrates with this injection mechanism:
 1. Embed `Component` and `Prototype` to mark it as a prototype Beam.
 2. Implement `SecurityFilter` (`Authenticate` and `AuthenticationRequired`).
-3. Implement `BeamPostConstructWithContext` (`WithContext(ctx context.Context) Error`).
+3. Implement `BeamPrototypeWithContext` (`WithContext(ctx context.Context) Error`).
 
 ```go
 package filters
@@ -111,7 +123,7 @@ type MyApiKeyFilter struct {
 
 var _, _ = any(&MyApiKeyFilter{}).(Stereotype)
 var _ SecurityFilter = &MyApiKeyFilter{}
-var _ BeamPostConstructWithContext = &MyApiKeyFilter{}
+var _ BeamPrototypeWithContext = &MyApiKeyFilter{}
 
 func (this *MyApiKeyFilter) WithContext(ctx context.Context) Error {
     if ct := ctx.Value(PrototypeContextParentInstance); ct != nil {
@@ -163,11 +175,15 @@ func (this *MyApiKeyFilter) AuthenticationRequired(handler SecurityHandler) Secu
 }
 ```
 
-> **Note on `AddCustomFilter()`:** The earlier `AddCustomFilter(filter SecurityFilter)` method on `HttpSecurityBuilder` is now **deprecated**. It required manually instantiating filter structs within configuration methods, preventing them from taking advantage of Rays dependency injection. `AddCustomSecurityFilter` solves this by decoupling configuration parameters from filter instantiation.
+> **Note on `AddCustomFilter()`:** The earlier `AddCustomFilter(filter SecurityFilter)` method on `HttpSecurityBuilder`
+   is now **deprecated**. It required manually instantiating filter structs within configuration methods, preventing them
+   from taking advantage of Rays dependency injection. `AddCustomSecurityFilter` solves this by decoupling configuration
+   parameters from filter instantiation.
 
 ## The Interfaces
 
-To build a custom filter, you need to implement the `SecurityFilter` interface from `pkg/core`. You will interact heavily with the `SecurityHandler` and `SecurityFilterChainException` interfaces.
+To build a custom filter, you need to implement the `SecurityFilter` interface from `pkg/core`. You will interact
+heavily with the `SecurityHandler` and `SecurityFilterChainException` interfaces.
 
 ### 1. The `SecurityFilter` Interface
 
@@ -185,7 +201,9 @@ type SecurityFilter interface {
 
 ### 2. The `SecurityHandler`
 
-Rays Web Security is designed to be **web-framework agnostic**. The `SecurityHandler` acts as an abstraction layer over the underlying web framework (like Rays Fiber). It provides a standardized API to interact with the HTTP request, response, and session without coupling your security logic directly to a specific router.
+Rays Web Security is designed to be **web-framework agnostic**. The `SecurityHandler` acts as an abstraction layer over
+the underlying web framework (like Rays Fiber). It provides a standardized API to interact with the HTTP request,
+response, and session without coupling your security logic directly to a specific router.
 
 ```go
 type SecurityHandler interface {
@@ -219,7 +237,8 @@ Instead of passing Go `error` types directly, filters dictate the flow of the se
 
 #### Default Action Factory
 
-Implementing this interface manually would be tedious. Rays Web Security provides `DefaultSecurityFilterChainException` equipped with several fluent factory methods that automatically map to framework actions (`NEXT`, `ERROR`, `REDIRECT`, `RENDER`):
+Implementing this interface manually would be tedious. Rays Web Security provides `DefaultSecurityFilterChainException`
+equipped with several fluent factory methods that automatically map to framework actions (`NEXT`, `ERROR`, `REDIRECT`, `RENDER`):
 
 *   **`Next()`**: Instructs the framework to proceed with the next middleware in the chain.
 *   **`ReportError(err Error, code int)`**: Aborts the chain and reports an HTTP error using the configured code.
@@ -229,7 +248,9 @@ Implementing this interface manually would be tedious. Rays Web Security provide
 
 ### 4. Registering Endpoints (`SecurityEndpointRegistration`)
 
-Some filters need to expose their own HTTP endpoints (for example, rendering a custom login page or handling an OAuth callback). If your custom filter implements the `SecurityEndpointRegistration` interface, the framework will automatically call it during initialization, allowing you to register technical routes on the internal `SecurityRouter`.
+Some filters need to expose their own HTTP endpoints (for example, rendering a custom login page or handling an OAuth
+callback). If your custom filter implements the `SecurityEndpointRegistration` interface, the framework will
+automatically call it during initialization, allowing you to register technical routes on the internal `SecurityRouter`.
 
 ```go
 type SecurityEndpointRegistration interface {
@@ -259,7 +280,8 @@ func (f *MyApiKeyFilter) RegisterSecurityEndpoint(router SecurityRouter) {
 
 By default, if your `SessionCreationPolicy` is set to `.IfRequired()`, the framework dynamically assesses whether to provision HTTP sessions.
 
-If your custom filter relies on session storage to function properly, you **must** implement the `SessionAwareFilter` marker interface. This explicitly signals to the framework that session management should be enabled for this chain.
+If your custom filter relies on session storage to function properly, you **must** implement the `SessionAwareFilter`
+marker interface. This explicitly signals to the framework that session management should be enabled for this chain.
 
 In Go, the cleanest way to implement a marker interface is to embed it anonymously in your struct:
 
