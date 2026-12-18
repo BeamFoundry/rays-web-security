@@ -15,8 +15,7 @@ type SessionCreationPolicyEnum struct {
 // SessionCreationPolicy is an Enum alias for SessionCreationPolicyEnum.
 type SessionCreationPolicy = Enum[SessionCreationPolicyEnum]
 
-// SessionCreationPolicies holds the initialized [SessionCreationPolicyEnum] values.
-var SessionCreationPolicies = SessionCreationPolicy{}.New()
+var sessionCreationPolicies = SessionCreationPolicy{}.New()
 
 // SessionCreationPolicyConfigurer lets you configure the [SessionCreationPolicy] in an [HttpSecurityBuilder].
 type SessionCreationPolicyConfigurer struct {
@@ -32,7 +31,7 @@ func (this SessionCreationPolicyConfigurer) newConfigurer(httpSecurityBuilder *H
 //
 // Default : [SessionCreationPolicyEnum.IF_REQUIRED].
 func (this *SessionCreationPolicyConfigurer) Default() *HttpSecurityBuilder {
-	this.next.httpSecurity.session = SessionCreationPolicies.IF_REQUIRED
+	this.next.httpSecurity.session = sessionCreationPolicies.IF_REQUIRED
 	return this.next
 }
 
@@ -40,7 +39,7 @@ func (this *SessionCreationPolicyConfigurer) Default() *HttpSecurityBuilder {
 //
 // In this mode Rays will always create a Session.
 func (this *SessionCreationPolicyConfigurer) Always() *HttpSecurityBuilder {
-	this.next.httpSecurity.session = SessionCreationPolicies.ALWAYS
+	this.next.httpSecurity.session = sessionCreationPolicies.ALWAYS
 	return this.next
 }
 
@@ -48,7 +47,7 @@ func (this *SessionCreationPolicyConfigurer) Always() *HttpSecurityBuilder {
 //
 // In this mode Rays will create a Session only if required.
 func (this *SessionCreationPolicyConfigurer) IfRequired() *HttpSecurityBuilder {
-	this.next.httpSecurity.session = SessionCreationPolicies.IF_REQUIRED
+	this.next.httpSecurity.session = sessionCreationPolicies.IF_REQUIRED
 	return this.next
 }
 
@@ -56,7 +55,7 @@ func (this *SessionCreationPolicyConfigurer) IfRequired() *HttpSecurityBuilder {
 //
 // In this mode Rays will never create a Session but will use one if it already exists.
 func (this *SessionCreationPolicyConfigurer) Never() *HttpSecurityBuilder {
-	this.next.httpSecurity.session = SessionCreationPolicies.NEVER
+	this.next.httpSecurity.session = sessionCreationPolicies.NEVER
 	return this.next
 }
 
@@ -64,6 +63,6 @@ func (this *SessionCreationPolicyConfigurer) Never() *HttpSecurityBuilder {
 //
 // In this mode Rays will not configure a Session.
 func (this *SessionCreationPolicyConfigurer) Stateless() *HttpSecurityBuilder {
-	this.next.httpSecurity.session = SessionCreationPolicies.STATELESS
+	this.next.httpSecurity.session = sessionCreationPolicies.STATELESS
 	return this.next
 }
