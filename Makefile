@@ -18,6 +18,7 @@ fix: fmt
 .PHONY: clean
 clean:
 	@rm -f coverprofile.out
+	@test ! -d "$$BENCH_OUT" || { echo "BENCH_OUT must not be a directory" >&2; exit 1; }
 	@if [ -n "$$BENCH_OUT" ]; then rm -f -- "$$BENCH_OUT" "$$BENCH_OUT".tmp.*; fi
 
 .PHONY: test
