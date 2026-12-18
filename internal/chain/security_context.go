@@ -12,6 +12,7 @@ import (
 type DefaultSecurityContext struct {
 	authentication   Authentication
 	httpSecurity     *HttpSecurity
+	httpSecurityPath string
 	policyDebugValue string
 }
 
