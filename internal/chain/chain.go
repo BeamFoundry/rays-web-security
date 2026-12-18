@@ -1,6 +1,11 @@
 package chain
 
 import (
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+
 	. "github.com/BeamFoundry/rays/pkg/core"
 	. "github.com/BeamFoundry/rays/pkg/lang"
 
@@ -9,23 +14,243 @@ import (
 	. "github.com/BeamFoundry/rays-web-security/pkg/core"
 )
 
+const (
+	defaultServerName     = "primary"
+	serverPrefixSeparator = "."
+
+	errInvalidSecurityEnginePrefix   = "InvalidSecurityEnginePrefix"
+	errDuplicateSecurityEngine       = "DuplicateSecurityEngine"
+	errAmbiguousSecurityEnginePrefix = "AmbiguousSecurityEnginePrefix"
+	errInvalidSecurityServer         = "InvalidSecurityServer"
+	errAmbiguousSecurityServer       = "AmbiguousSecurityServer"
+	errInvalidServerName             = "InvalidServerName"
+	errAmbiguousServerName           = "AmbiguousServerName"
+)
+
 type DefaultSecurityFilterChain struct {
 	Component
 	logger                Logging                    `@:"Inject"`
 	securityContextHolder SecurityContextHolder      `@:"Inject"`
 	httpSecurity          map[string][]*HttpSecurity `@:"Inject{GroupBy=Server,Default=primary}"`
+	engines               []SecurityEngine           `@:"Inject"`
+	prefixes              []string
 }
 
 var _, _ = any(&DefaultSecurityFilterChain{}).(Stereotype)
 
-var _ SecurityFilterChain = &DefaultSecurityFilterChain{}
+var (
+	_ SecurityFilterChain = &DefaultSecurityFilterChain{}
+	_ BeamPostConstruct   = &DefaultSecurityFilterChain{}
+)
 
+//nolint:gocritic // Rays value-receiver constructor idiom
 func (this DefaultSecurityFilterChain) New() *DefaultSecurityFilterChain {
 	this.httpSecurity = make(map[string][]*HttpSecurity)
 	return &this
 }
 
-func (this *DefaultSecurityFilterChain) Initialize(serverName string, app SecurityAppHandler) {
+func validateEnginePrefix(prefix string) Error {
+	if prefix == "" ||
+		strings.IndexFunc(prefix, unicode.IsSpace) != -1 ||
+		strings.HasPrefix(prefix, serverPrefixSeparator) ||
+		strings.HasSuffix(prefix, serverPrefixSeparator) ||
+		strings.Contains(prefix, serverPrefixSeparator+serverPrefixSeparator) {
+		return NewError(
+			errInvalidSecurityEnginePrefix,
+			fmt.Sprintf("SecurityEngine prefix %q must be non-empty, contain no whitespace, and have no leading, trailing, or empty dot-separated segments", prefix),
+		)
+	}
+	return nil
+}
+
+func matchesPrefix(serverName, prefix string) bool {
+	if len(serverName) <= len(prefix)+1 || !strings.HasPrefix(serverName, prefix) || serverName[len(prefix)] != '.' {
+		return false
+	}
+	return strings.TrimSpace(serverName[len(prefix)+1:]) != ""
+}
+
+func (this *DefaultSecurityFilterChain) matchesAnyPrefix(serverName string) bool {
+	for _, prefix := range this.prefixes {
+		if matchesPrefix(serverName, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// PostConstruct implements [BeamPostConstruct].
+func (this *DefaultSecurityFilterChain) PostConstruct() Error {
+	prefixes := make([]string, 0, len(this.engines))
+	for _, engine := range this.engines {
+		prefix := engine.ServerPrefix()
+		if err := validateEnginePrefix(prefix); err != nil {
+			return err
+		}
+		prefixes = append(prefixes, prefix)
+	}
+
+	slices.Sort(prefixes)
+	for i := 1; i < len(prefixes); i++ {
+		if prefixes[i] == prefixes[i-1] {
+			return NewError(errDuplicateSecurityEngine, fmt.Sprintf("Duplicate SecurityEngine prefix %q", prefixes[i]))
+		}
+	}
+	for i := range prefixes {
+		for j := i + 1; j < len(prefixes); j++ {
+			if matchesPrefix(prefixes[j], prefixes[i]) {
+				return NewError(
+					errAmbiguousSecurityEnginePrefix,
+					fmt.Sprintf("SecurityEngine prefix %q shadows prefix %q", prefixes[i], prefixes[j]),
+				)
+			}
+		}
+	}
+	this.prefixes = prefixes
+
+	return this.validateAndNormalizeHttpSecurity()
+}
+
+func hasFallbackPolicy(securities []*HttpSecurity) bool {
+	for _, httpSecurity := range securities {
+		if len(httpSecurity.Matchers()) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func mergeHttpSecurities(normalized map[string][]*HttpSecurity, target string, securities []*HttpSecurity) Error {
+	if existing := normalized[target]; len(existing) > 0 && hasFallbackPolicy(existing) && hasFallbackPolicy(securities) {
+		return NewError(
+			errAmbiguousSecurityServer,
+			fmt.Sprintf("Conflicting fallback HttpSecurity policies merged for server %q; at most one matcherless HttpSecurity may exist per server", target),
+		)
+	}
+	normalized[target] = append(normalized[target], securities...)
+	return nil
+}
+
+func (this *DefaultSecurityFilterChain) validateAndNormalizeHttpSecurity() Error {
+	keys := make([]string, 0, len(this.httpSecurity))
+	for k := range this.httpSecurity {
+		if strings.TrimSpace(k) == "" {
+			return NewError(
+				errInvalidSecurityServer,
+				fmt.Sprintf("HttpSecurity server %q must not be empty or whitespace-only", k),
+			)
+		}
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	switch len(this.prefixes) {
+	case 0:
+		return nil
+	case 1:
+		prefix := this.prefixes[0]
+		normalized := make(map[string][]*HttpSecurity, len(this.httpSecurity))
+		for _, key := range keys {
+			securities := this.httpSecurity[key]
+			var target string
+			switch {
+			case matchesPrefix(key, prefix):
+				target = key
+			case key == defaultServerName:
+				target = prefix + serverPrefixSeparator + defaultServerName
+				this.logger.Debug("Binding default HttpSecurity server to sole registered engine", "from", key, "to", target)
+			case !strings.ContainsRune(key, '.'):
+				target = prefix + serverPrefixSeparator + key
+				this.logger.Warn("HttpSecurity uses unprefixed Server name; prefer the engine-specific derived Server attribute", "server", key, "boundTo", target, "enginePrefix", prefix)
+			default:
+				return NewError(
+					errInvalidSecurityServer,
+					fmt.Sprintf("HttpSecurity server %q does not match registered engine prefix %q", key, prefix),
+				)
+			}
+			if err := mergeHttpSecurities(normalized, target, securities); err != nil {
+				return err
+			}
+		}
+		this.httpSecurity = normalized
+		return nil
+	default:
+		registered := strings.Join(this.prefixes, ", ")
+		for _, key := range keys {
+			if this.matchesAnyPrefix(key) {
+				continue
+			}
+			if !strings.ContainsRune(key, '.') {
+				return NewError(
+					errAmbiguousSecurityServer,
+					fmt.Sprintf("HttpSecurity server %q is ambiguous with multiple registered engines (%s); use a qualified Server name with a registered engine prefix (recommended: a framework-specific derived Server attribute)", key, registered),
+				)
+			}
+			return NewError(
+				errInvalidSecurityServer,
+				fmt.Sprintf("HttpSecurity server %q does not match any registered engine prefix (%s)", key, registered),
+			)
+		}
+		return nil
+	}
+}
+
+func (this *DefaultSecurityFilterChain) resolveServerName(serverName string) (string, Error) {
+	if strings.TrimSpace(serverName) == "" {
+		return "", NewError(errInvalidServerName, "Server name must not be empty")
+	}
+
+	switch len(this.prefixes) {
+	case 0:
+		return serverName, nil
+	case 1:
+		prefix := this.prefixes[0]
+		if matchesPrefix(serverName, prefix) {
+			return serverName, nil
+		}
+		if !strings.ContainsRune(serverName, '.') {
+			resolved := prefix + serverPrefixSeparator + serverName
+			this.logger.Warn("SecurityFilterChain received unprefixed server name; normalizing to sole registered engine", "server", serverName, "resolved", resolved, "enginePrefix", prefix)
+			return resolved, nil
+		}
+		return "", NewError(
+			errInvalidServerName,
+			fmt.Sprintf("Server name %q does not match registered engine prefix %q", serverName, prefix),
+		)
+	default:
+		if this.matchesAnyPrefix(serverName) {
+			return serverName, nil
+		}
+		registered := strings.Join(this.prefixes, ", ")
+		if !strings.ContainsRune(serverName, '.') {
+			return "", NewError(
+				errAmbiguousServerName,
+				fmt.Sprintf("Server name %q is ambiguous with multiple registered engines (%s); pass a prefixed server name", serverName, registered),
+			)
+		}
+		return "", NewError(
+			errInvalidServerName,
+			fmt.Sprintf("Server name %q does not match any registered engine prefix (%s)", serverName, registered),
+		)
+	}
+}
+
+// HasHttpSecurity implements [SecurityFilterChain].
+func (this *DefaultSecurityFilterChain) HasHttpSecurity(serverName string) (bool, Error) {
+	resolvedServerName, err := this.resolveServerName(serverName)
+	if err != nil {
+		return false, err
+	}
+	return len(this.httpSecurity[resolvedServerName]) > 0, nil
+}
+
+// Initialize implements [SecurityFilterChain].
+func (this *DefaultSecurityFilterChain) Initialize(serverName string, app SecurityAppHandler) Error {
+	resolvedServerName, err := this.resolveServerName(serverName)
+	if err != nil {
+		return err
+	}
+
 	// Initialize SecurityContextHolder
 	app.Use(func(handler SecurityHandler) error {
 		this.securityContextHolder.ClearContext()
@@ -37,7 +262,7 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 
 	// Enable Session
 	app.EnableSession(func(handler SecurityHandler) bool {
-		httpSecurity := this.findHttpSecurity(serverName, handler.Path())
+		httpSecurity := this.findHttpSecurity(resolvedServerName, handler.Path())
 		switch httpSecurity.SessionCreationPolicy() {
 		case SessionCreationPolicy{}.New().ALWAYS:
 			return false
@@ -60,13 +285,13 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 
 	// Enable Csrf
 	app.EnableCsrf(func(handler SecurityHandler) bool {
-		httpSecurity := this.findHttpSecurity(serverName, handler.Path())
+		httpSecurity := this.findHttpSecurity(resolvedServerName, handler.Path())
 		return httpSecurity.Csrf().Disabled()
 	})
 
 	// Authentication
 	app.Use(func(handler SecurityHandler) error {
-		httpSecurity := this.findHttpSecurity(serverName, handler.Path())
+		httpSecurity := this.findHttpSecurity(resolvedServerName, handler.Path())
 		isStateless := httpSecurity.SessionCreationPolicy() == SessionCreationPolicy{}.New().STATELESS
 		// Session
 		if !isStateless && app.HasSession(handler) {
@@ -97,21 +322,21 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 				return DefaultSecurityFilterChainException{}.Next().Handle(handler)
 			}
 		}
-		ex := this.authenticationFilter(serverName, handler)
+		ex := this.authenticationFilter(resolvedServerName, handler)
 		this.logger.Trace("Authentication returned", "action", ex.Action())
 		return ex.Handle(handler)
 	})
 
 	// Authorization
 	app.Use(func(handler SecurityHandler) error {
-		ex := this.authorizationFilter(serverName, handler)
+		ex := this.authorizationFilter(resolvedServerName, handler)
 		app.PostAuthorizationFilter(handler)
 		this.logger.Trace("Authorization returned", "action", ex.Action())
 		return ex.Handle(handler)
 	})
 
 	// TODO: With a SecurityEndpointRegistration interface, only if no matchers ???
-	if httpSecurities, ok := this.httpSecurity[serverName]; ok {
+	if httpSecurities, ok := this.httpSecurity[resolvedServerName]; ok {
 		for _, httpSecurity := range httpSecurities {
 			for _, filter := range httpSecurity.Filters() {
 				if register, ok := filter.(SecurityEndpointRegistration); ok {
@@ -121,6 +346,7 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 			}
 		}
 	}
+	return nil
 }
 
 func (this *DefaultSecurityFilterChain) findHttpSecurity(serverName, path string) *HttpSecurity {

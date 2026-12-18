@@ -456,6 +456,13 @@ func (this *MultiChainSecurityConfig) WebSecurity() *HttpSecurity {
 
 ```
 
+### Multi-Server and Multi-Framework Security
+
+When an application runs multiple servers or multiple web frameworks (such as `rays-fiber` and `rays-echo`) side by side, each web framework connector implements `SecurityEngine` (`ServerPrefix() string`, e.g., `"rays.fiber"` or `"rays.echo"`) and derives a framework-specific `Server` attribute (e.g., `FiberServer`, `EchoServer`) via Rays' `DerivedBeamAttributeEvaluator`:
+
+*   **Single registered engine:** Unannotated `*HttpSecurity` Beams default to `"<prefix>.primary"` (and merge cleanly with path-matched framework-annotated chains on the same server, rejecting conflicting matcherless fallbacks), legacy bare `Server` names warn and merge into `"<prefix>.<name>"`, and unknown dotted prefixes or whitespace-only names log `InvalidSecurityServer` and abort `Container.Initialize()` with `InitializationError`.
+*   **Multiple registered engines:** Validation checks the resulting qualified `Server` name (`<prefix>.<name>`) rather than the Go attribute type — using a framework-derived `Server` attribute (such as `FiberServer` or `EchoServer`) is recommended, while unannotated `"primary"` or bare `Server` names log `AmbiguousSecurityServer` (and unknown prefixes log `InvalidSecurityServer`) during `PostConstruct()`, aborting `Container.Initialize()` with `InitializationError`.
+
 ## The Security Context
 
 One of the biggest challenges in Go web development is accessing the authenticated user deep within your service layer. Often, developers resort to passing the user object or the HTTP Request context through dozens of function calls.
