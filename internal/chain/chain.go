@@ -30,9 +30,9 @@ const (
 )
 
 var (
-	defaultSecurityActionNextName  = DefaultSecurityFilterActions.NEXT.Name()
-	defaultPermitAllHttpSecurity   = (&HttpSecurityBuilder{}).AnyRequest().PermitAll().Build()
-	defaultAnonymousAuthentication = AnonymousAuthenticationToken{}.New()
+	defaultSecurityActionNextName = DefaultSecurityFilterAction{}.New().NEXT.Name()
+	defaultPermitAllHttpSecurity  = (&HttpSecurityBuilder{}).AnyRequest().PermitAll().Build()
+	sessionCreationPolicies       = SessionCreationPolicy{}.New()
 )
 
 type DefaultSecurityFilterChain struct {
@@ -276,7 +276,7 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 	// Initialize SecurityContextHolder
 	app.Use(func(handler SecurityHandler) error {
 		this.securityContextHolder.ClearContext()
-		ctx := DefaultSecurityContext{}.New(defaultAnonymousAuthentication)
+		ctx := DefaultSecurityContext{}.New(AnonymousAuthenticationToken{}.New())
 		this.currentHttpSecurity(httpSecurities, ctx, handler.Path())
 		this.securityContextHolder.SetContext(ctx)
 		return handler.Next()
@@ -286,14 +286,14 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 	app.EnableSession(func(handler SecurityHandler) bool {
 		httpSecurity := this.currentHttpSecurity(httpSecurities, this.securityContextHolder.GetContext(), handler.Path())
 		switch httpSecurity.SessionCreationPolicy() {
-		case SessionCreationPolicies.ALWAYS:
+		case sessionCreationPolicies.ALWAYS:
 			return false
-		case SessionCreationPolicies.IF_REQUIRED:
+		case sessionCreationPolicies.IF_REQUIRED:
 			if app.HasSession(handler) {
 				return false
 			}
 			return !httpSecurity.HasSessionAwareFilter()
-		case SessionCreationPolicies.NEVER:
+		case sessionCreationPolicies.NEVER:
 			return !app.HasSession(handler)
 		default:
 			return true
@@ -310,7 +310,7 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 	app.Use(func(handler SecurityHandler) error {
 		ctx := this.securityContextHolder.GetContext()
 		httpSecurity := this.currentHttpSecurity(httpSecurities, ctx, handler.Path())
-		isStateless := httpSecurity.SessionCreationPolicy() == SessionCreationPolicies.STATELESS
+		isStateless := httpSecurity.SessionCreationPolicy() == sessionCreationPolicies.STATELESS
 		// Session
 		if !isStateless && app.HasSession(handler) {
 			if authentication, ok := handler.SessionValue("authentication").(Authentication); ok {

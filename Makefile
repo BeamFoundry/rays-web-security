@@ -15,7 +15,7 @@ fix: fmt
 
 .PHONY: clean
 clean:
-	rm -f coverprofile.out $(BENCH_OUT) $(BENCH_OUT).tmp
+	rm -f coverprofile.out $(BENCH_OUT) $(BENCH_OUT).tmp.*
 
 .PHONY: test
 test: fmt
@@ -27,7 +27,7 @@ validate: fix test
 
 .PHONY: benchmark
 benchmark:
-	@bash -o pipefail -c "rm -f $(BENCH_OUT).tmp && (go test -run='^$$' -bench=. -benchmem -benchtime=$(BENCH_TIME) ./pkg/testing | grep -E '^(goos:|goarch:|pkg:|cpu:|Benchmark|PASS|ok)' | tee $(BENCH_OUT).tmp) && mv -f $(BENCH_OUT).tmp $(BENCH_OUT) || { rm -f $(BENCH_OUT).tmp; exit 1; }"
+	@bash -o pipefail -c 'tmp=$$(mktemp "$(BENCH_OUT).tmp.XXXXXX") && trap "rm -f \"$$tmp\"" EXIT && go test -run="^$$" -bench=. -benchmem -benchtime="$(BENCH_TIME)" ./pkg/testing | grep -E "^(goos:|goarch:|pkg:|cpu:|Benchmark|PASS|ok)" | tee "$$tmp" && mv -f "$$tmp" "$(BENCH_OUT)"'
 
 .PHONY: benchmark-report
 benchmark-report:
