@@ -277,14 +277,14 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 	app.Use(func(handler SecurityHandler) error {
 		this.securityContextHolder.ClearContext()
 		ctx := DefaultSecurityContext{}.New(AnonymousAuthenticationToken{}.New())
-		this.currentHttpSecurity(httpSecurities, ctx, handler.Path())
+		this.currentHttpSecurity(resolvedServerName, httpSecurities, ctx, handler.Path())
 		this.securityContextHolder.SetContext(ctx)
 		return handler.Next()
 	})
 
 	// Enable Session
 	app.EnableSession(func(handler SecurityHandler) bool {
-		httpSecurity := this.currentHttpSecurity(httpSecurities, this.securityContextHolder.GetContext(), handler.Path())
+		httpSecurity := this.currentHttpSecurity(resolvedServerName, httpSecurities, this.securityContextHolder.GetContext(), handler.Path())
 		switch httpSecurity.SessionCreationPolicy() {
 		case sessionCreationPolicies.ALWAYS:
 			return false
@@ -302,14 +302,14 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 
 	// Enable Csrf
 	app.EnableCsrf(func(handler SecurityHandler) bool {
-		httpSecurity := this.currentHttpSecurity(httpSecurities, this.securityContextHolder.GetContext(), handler.Path())
+		httpSecurity := this.currentHttpSecurity(resolvedServerName, httpSecurities, this.securityContextHolder.GetContext(), handler.Path())
 		return httpSecurity.Csrf().Disabled()
 	})
 
 	// Authentication
 	app.Use(func(handler SecurityHandler) error {
 		ctx := this.securityContextHolder.GetContext()
-		httpSecurity := this.currentHttpSecurity(httpSecurities, ctx, handler.Path())
+		httpSecurity := this.currentHttpSecurity(resolvedServerName, httpSecurities, ctx, handler.Path())
 		isStateless := httpSecurity.SessionCreationPolicy() == sessionCreationPolicies.STATELESS
 		// Session
 		if !isStateless && app.HasSession(handler) {
@@ -350,7 +350,7 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 	// Authorization
 	app.Use(func(handler SecurityHandler) error {
 		ctx := this.securityContextHolder.GetContext()
-		httpSecurity := this.currentHttpSecurity(httpSecurities, ctx, handler.Path())
+		httpSecurity := this.currentHttpSecurity(resolvedServerName, httpSecurities, ctx, handler.Path())
 		ex := this.authorizationFilter(httpSecurity, ctx, handler)
 		app.PostAuthorizationFilter(handler)
 		if this.traceEnabled() {
@@ -371,13 +371,14 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 	return nil
 }
 
-func (this *DefaultSecurityFilterChain) currentHttpSecurity(httpSecurities []*HttpSecurity, ctx SecurityContext, path string) *HttpSecurity {
+func (this *DefaultSecurityFilterChain) currentHttpSecurity(serverName string, httpSecurities []*HttpSecurity, ctx SecurityContext, path string) *HttpSecurity {
 	if defaultCtx, ok := ctx.(*DefaultSecurityContext); ok {
-		if defaultCtx.httpSecurity != nil && defaultCtx.httpSecurityPath == path {
+		if defaultCtx.httpSecurity != nil && defaultCtx.httpSecurityServer == serverName && defaultCtx.httpSecurityPath == path {
 			return defaultCtx.httpSecurity
 		}
 		httpSecurity := this.findHttpSecurity(httpSecurities, path)
 		defaultCtx.httpSecurity = httpSecurity
+		defaultCtx.httpSecurityServer = serverName
 		defaultCtx.httpSecurityPath = path
 		return httpSecurity
 	}

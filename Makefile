@@ -15,7 +15,7 @@ fix: fmt
 
 .PHONY: clean
 clean:
-	rm -f coverprofile.out $(BENCH_OUT) $(BENCH_OUT).tmp.*
+	rm -f coverprofile.out "$(BENCH_OUT)" "$(BENCH_OUT)".tmp.*
 
 .PHONY: test
 test: fmt
@@ -27,7 +27,7 @@ validate: fix test
 
 .PHONY: benchmark
 benchmark:
-	@bash -o pipefail -c 'tmp=$$(mktemp "$(BENCH_OUT).tmp.XXXXXX") && trap "rm -f \"$$tmp\"" EXIT && go test -run="^$$" -bench=. -benchmem -benchtime="$(BENCH_TIME)" ./pkg/testing | grep -E "^(goos:|goarch:|pkg:|cpu:|Benchmark|PASS|ok)" | tee "$$tmp" && mv -f "$$tmp" "$(BENCH_OUT)"'
+	@bash -o pipefail -c 'tmp=$$(mktemp "$(BENCH_OUT).tmp.XXXXXX") && trap "rm -f \"$$tmp\"" EXIT && go test -run="^$$" -bench=. -benchmem -benchtime="$(BENCH_TIME)" ./pkg/testing | grep -E "^(goos:|goarch:|pkg:|cpu:|Benchmark|PASS|ok)" | tee "$$tmp" && chmod "$$(printf "%04o" $$((0666 & ~8#$$(umask))))" "$$tmp" && mv -f "$$tmp" "$(BENCH_OUT)"'
 
 .PHONY: benchmark-report
 benchmark-report:
@@ -64,4 +64,4 @@ benchmark-report:
 				printf "%-40s %11.1f %12s %13.0f %10d %10d\n", names[i], nss[i], ov, rps, bytess[i], allocss[i]; \
 			} \
 			printf "\n"; \
-		}' $(BENCH_OUT)
+		}' "$(BENCH_OUT)"

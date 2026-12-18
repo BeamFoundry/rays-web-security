@@ -94,6 +94,16 @@ func (f *pathRewritingFilter) AuthenticationRequired(_ SecurityHandler) Security
 	return DefaultSecurityFilterChainException{}.ReportError(NewError("HttpException", "Unauthorized"), 401)
 }
 
+type csrfCapturingAppHandler struct {
+	*MockSecurityAppHandler
+	csrfSkip func(SecurityHandler) bool
+}
+
+func (a *csrfCapturingAppHandler) EnableCsrf(skip func(handler SecurityHandler) bool) {
+	a.csrfSkip = skip
+	a.MockSecurityAppHandler.EnableCsrf(skip)
+}
+
 func executeWithHandler(app *MockSecurityAppHandler, handler SecurityHandler) error {
 	for _, mw := range *app.Middlewares {
 		if err := mw(handler); err != nil {
@@ -794,5 +804,46 @@ var _ = Describe("SecurityFilterChain", func() {
 			handler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/public/redirect")))
 			Expect(app.Execute(handler)).To(HaveOccurred())
 		})
+
+		It("does not reuse another server's cached HttpSecurity when EnableCsrf runs before context initialization", func() {
+			AddBeamFor(&testTwoServerCsrfConfig{})
+			Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+			chain := GetBeamDefaultInstance[SecurityFilterChain]()
+			apiApp := &csrfCapturingAppHandler{MockSecurityAppHandler: NewMockSecurityAppHandler()}
+			primaryApp := &csrfCapturingAppHandler{MockSecurityAppHandler: NewMockSecurityAppHandler()}
+			Expect(chain.Initialize("api", apiApp)).NotTo(HaveOccurred())
+			Expect(chain.Initialize("primary", primaryApp)).NotTo(HaveOccurred())
+
+			// Simulate a completed request on "api" (CSRF disabled) leaving its DefaultSecurityContext on the goroutine.
+			apiReq := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/shared")))
+			Expect(apiApp.Execute(apiReq)).NotTo(HaveOccurred())
+			Expect(apiApp.csrfSkip(apiReq)).To(BeTrue())
+
+			// Now evaluate "primary"'s CSRF skipper on the same path BEFORE "primary"'s context-init middleware runs.
+			primaryReq := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/shared")))
+			Expect(primaryApp.csrfSkip(primaryReq)).To(BeFalse())
+		})
 	})
 })
+
+type testTwoServerCsrfConfig struct {
+	Configuration
+}
+
+func (c *testTwoServerCsrfConfig) PrimarySecurity() *HttpSecurity {
+	return (&HttpSecurityBuilder{}).
+		AnyRequest().PermitAll().
+		Build()
+}
+
+func (c *testTwoServerCsrfConfig) ApiSecurity(
+	_ struct {
+		Server `Name:"api"`
+	},
+) *HttpSecurity {
+	return (&HttpSecurityBuilder{}).
+		Csrf().Disable().
+		AnyRequest().PermitAll().
+		Build()
+}
