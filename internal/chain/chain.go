@@ -2,6 +2,7 @@ package chain
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -26,6 +27,11 @@ const (
 	errAmbiguousSecurityServer       = "AmbiguousSecurityServer"
 	errInvalidServerName             = "InvalidServerName"
 	errAmbiguousServerName           = "AmbiguousServerName"
+)
+
+var (
+	defaultSecurityActionNextName = DefaultSecurityFilterActions.NEXT.Name()
+	defaultPermitAllHttpSecurity  = (&HttpSecurityBuilder{}).AnyRequest().PermitAll().Build()
 )
 
 type DefaultSecurityFilterChain struct {
@@ -264,32 +270,30 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 		return err
 	}
 
+	httpSecurities := this.httpSecurity[resolvedServerName]
+
 	// Initialize SecurityContextHolder
 	app.Use(func(handler SecurityHandler) error {
 		this.securityContextHolder.ClearContext()
 		anonymous := AnonymousAuthenticationToken{}.New()
-		context := DefaultSecurityContext{}.New(anonymous)
-		this.securityContextHolder.SetContext(context)
+		ctx := DefaultSecurityContext{}.New(anonymous).(*DefaultSecurityContext)
+		ctx.httpSecurity = this.findHttpSecurity(httpSecurities, handler.Path())
+		this.securityContextHolder.SetContext(ctx)
 		return DefaultSecurityFilterChainException{}.Next().Handle(handler)
 	})
 
 	// Enable Session
 	app.EnableSession(func(handler SecurityHandler) bool {
-		httpSecurity := this.findHttpSecurity(resolvedServerName, handler.Path())
+		httpSecurity := this.securityContextHolder.GetContext().(*DefaultSecurityContext).httpSecurity
 		switch httpSecurity.SessionCreationPolicy() {
-		case SessionCreationPolicy{}.New().ALWAYS:
+		case SessionCreationPolicies.ALWAYS:
 			return false
-		case SessionCreationPolicy{}.New().IF_REQUIRED:
+		case SessionCreationPolicies.IF_REQUIRED:
 			if app.HasSession(handler) {
 				return false
 			}
-			for _, filter := range httpSecurity.Filters() {
-				if _, ok := filter.(SessionAwareFilter); ok {
-					return false
-				}
-			}
-			return true
-		case SessionCreationPolicy{}.New().NEVER:
+			return !httpSecurity.HasSessionAwareFilter()
+		case SessionCreationPolicies.NEVER:
 			return !app.HasSession(handler)
 		default:
 			return true
@@ -297,20 +301,21 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 	})
 
 	// Enable Csrf
-	app.EnableCsrf(func(handler SecurityHandler) bool {
-		httpSecurity := this.findHttpSecurity(resolvedServerName, handler.Path())
+	app.EnableCsrf(func(_ SecurityHandler) bool {
+		httpSecurity := this.securityContextHolder.GetContext().(*DefaultSecurityContext).httpSecurity
 		return httpSecurity.Csrf().Disabled()
 	})
 
 	// Authentication
 	app.Use(func(handler SecurityHandler) error {
-		httpSecurity := this.findHttpSecurity(resolvedServerName, handler.Path())
-		isStateless := httpSecurity.SessionCreationPolicy() == SessionCreationPolicy{}.New().STATELESS
+		ctx := this.securityContextHolder.GetContext().(*DefaultSecurityContext)
+		httpSecurity := ctx.httpSecurity
+		isStateless := httpSecurity.SessionCreationPolicy() == SessionCreationPolicies.STATELESS
 		// Session
 		if !isStateless && app.HasSession(handler) {
 			if authentication, ok := handler.SessionValue("authentication").(Authentication); ok {
 				this.logger.Debug("Got Authentication from session")
-				this.securityContextHolder.GetContext().SetAuthentication(authentication)
+				ctx.SetAuthentication(authentication)
 				return DefaultSecurityFilterChainException{}.Next().Handle(handler)
 			}
 		}
@@ -331,126 +336,134 @@ func (this *DefaultSecurityFilterChain) Initialize(serverName string, app Securi
 				if !isStateless {
 					handler.SetSessionValue("authentication", authentication)
 				}
-				this.securityContextHolder.GetContext().SetAuthentication(authentication)
+				ctx.SetAuthentication(authentication)
 				return DefaultSecurityFilterChainException{}.Next().Handle(handler)
 			}
 		}
-		ex := this.authenticationFilter(resolvedServerName, handler)
-		this.logger.Trace("Authentication returned", "action", ex.Action())
+		ex := this.authenticationFilter(httpSecurity, ctx, handler)
+		if this.traceEnabled() {
+			this.logger.Trace("Authentication returned", "action", ex.Action())
+		}
 		return ex.Handle(handler)
 	})
 
 	// Authorization
 	app.Use(func(handler SecurityHandler) error {
-		ex := this.authorizationFilter(resolvedServerName, handler)
+		ctx := this.securityContextHolder.GetContext().(*DefaultSecurityContext)
+		ex := this.authorizationFilter(ctx.httpSecurity, ctx, handler)
 		app.PostAuthorizationFilter(handler)
-		this.logger.Trace("Authorization returned", "action", ex.Action())
+		if this.traceEnabled() {
+			this.logger.Trace("Authorization returned", "action", ex.Action())
+		}
 		return ex.Handle(handler)
 	})
 
 	// TODO: With a SecurityEndpointRegistration interface, only if no matchers ???
-	if httpSecurities, ok := this.httpSecurity[resolvedServerName]; ok {
-		for _, httpSecurity := range httpSecurities {
-			for _, filter := range httpSecurity.Filters() {
-				if register, ok := filter.(SecurityEndpointRegistration); ok {
-					this.logger.Debug("Found a SecurityEndpointRegistration")
-					register.RegisterSecurityEndpoint(app)
-				}
+	for _, httpSecurity := range httpSecurities {
+		for _, filter := range httpSecurity.Filters() {
+			if register, ok := filter.(SecurityEndpointRegistration); ok {
+				this.logger.Debug("Found a SecurityEndpointRegistration")
+				register.RegisterSecurityEndpoint(app)
 			}
 		}
 	}
 	return nil
 }
 
-func (this *DefaultSecurityFilterChain) findHttpSecurity(serverName, path string) *HttpSecurity {
-	if httpSecurities, ok := this.httpSecurity[serverName]; ok {
-		for _, httpSecurity := range httpSecurities {
-			for _, matcher := range httpSecurity.Matchers() {
-				if matcher.MatchString(path) {
-					//+ this.logger.Trace("Found an httpSecurity with a matcher for this path, using it")
-					return httpSecurity
-				}
-			}
-		}
-
-		for _, httpSecurity := range httpSecurities {
-			if len(httpSecurity.Matchers()) == 0 {
-				//+ this.logger.Trace("Found an httpSecurity without any matcher, using it")
+func (this *DefaultSecurityFilterChain) findHttpSecurity(httpSecurities []*HttpSecurity, path string) *HttpSecurity {
+	for _, httpSecurity := range httpSecurities {
+		for _, matcher := range httpSecurity.Matchers() {
+			if matcher.MatchString(path) {
+				//+ this.logger.Trace("Found an httpSecurity with a matcher for this path, using it")
 				return httpSecurity
 			}
 		}
 	}
 
+	for _, httpSecurity := range httpSecurities {
+		if len(httpSecurity.Matchers()) == 0 {
+			//+ this.logger.Trace("Found an httpSecurity without any matcher, using it")
+			return httpSecurity
+		}
+	}
+
 	this.logger.Debug("No matching httpSecurity found, creating one")
-	builder := &HttpSecurityBuilder{}
-	builder.AnyRequest().PermitAll()
-	return builder.Build()
+	return defaultPermitAllHttpSecurity
 }
 
-func (this *DefaultSecurityFilterChain) authenticationFilter(serverName string, handler SecurityHandler) SecurityFilterChainException {
-	httpSecurity := this.findHttpSecurity(serverName, handler.Path())
+func (this *DefaultSecurityFilterChain) authenticationFilter(httpSecurity *HttpSecurity, ctx SecurityContext, handler SecurityHandler) SecurityFilterChainException {
 	filters := httpSecurity.Filters()
 	for _, filter := range filters {
 		ex := filter.Authenticate(handler)
-		if ex.Action() != (DefaultSecurityFilterAction{}.New()).NEXT.Name() {
+		if ex.Action() != defaultSecurityActionNextName {
 			return ex
 		}
-		if this.securityContextHolder.GetContext().GetAuthentication().IsAuthenticated() {
+		if ctx.GetAuthentication().IsAuthenticated() {
 			break
 		}
 	}
 	return DefaultSecurityFilterChainException{}.Next()
 }
 
-func (this *DefaultSecurityFilterChain) authorizationFilter(serverName string, handler SecurityHandler) SecurityFilterChainException {
+func (this *DefaultSecurityFilterChain) authorizationFilter(httpSecurity *HttpSecurity, ctx SecurityContext, handler SecurityHandler) SecurityFilterChainException {
 	var ex SecurityFilterChainException
 	switch {
-	case this.allow(serverName, handler):
+	case this.allow(httpSecurity, ctx, handler):
 		ex = DefaultSecurityFilterChainException{}.Next()
-	case this.securityContextHolder.GetContext().GetAuthentication().IsAuthenticated():
+	case ctx.GetAuthentication().IsAuthenticated():
 		ex = DefaultSecurityFilterChainException{}.ReportError(NewError("HttpException", "Unauthorized"), 403)
 	default:
 		// TODO: Maybe retry each filters to authenticate and if one returns an error
 		// use the corresponding AuthenticationRequired method, or the last one if all returns next.
-		httpSecurity := this.findHttpSecurity(serverName, handler.Path())
 		filters := httpSecurity.Filters()
 		ex = filters[len(filters)-1].AuthenticationRequired(handler)
 	}
 	return ex
 }
 
-func (this *DefaultSecurityFilterChain) getAuthorizedHttpRequest(serverName string, handler SecurityHandler) *AuthorizedHttpRequest {
-	httpSecurity := this.findHttpSecurity(serverName, handler.Path())
+func (this *DefaultSecurityFilterChain) getAuthorizedHttpRequest(httpSecurity *HttpSecurity, ctx SecurityContext, handler SecurityHandler) *AuthorizedHttpRequest {
 	for _, request := range httpSecurity.AuthorizedHTTPRequests() {
 		if request.Matcher().Match(handler.Method(), handler.Path()) {
-			this.securityContextHolder.GetContext().SetHTTPPolicyDebugValue("MATCHER:" + request.Matcher().String() + " POLICY:" + request.Policy().String())
+			ctx.SetHTTPPolicyDebugValue(request.DebugValue())
 			return request
 		}
 	}
 	return nil
 }
 
-func (this *DefaultSecurityFilterChain) getDefaultHttpPolicy(serverName string, handler SecurityHandler) *HttpPolicy {
-	httpSecurity := this.findHttpSecurity(serverName, handler.Path())
-	this.securityContextHolder.GetContext().SetHTTPPolicyDebugValue("POLICY:" + httpSecurity.DefaultHTTPPolicy().String())
-	return httpSecurity.DefaultHTTPPolicy()
+func (this *DefaultSecurityFilterChain) getDefaultHttpPolicy(httpSecurity *HttpSecurity, ctx SecurityContext) *HttpPolicy {
+	policy := httpSecurity.DefaultHTTPPolicy()
+	ctx.SetHTTPPolicyDebugValue(policy.DebugValue())
+	return policy
 }
 
-func (this *DefaultSecurityFilterChain) allow(serverName string, handler SecurityHandler) bool {
-	auth := this.securityContextHolder.GetContext().GetAuthentication()
-	if request := this.getAuthorizedHttpRequest(serverName, handler); request != nil {
+func (this *DefaultSecurityFilterChain) traceEnabled() bool {
+	return this.logger.Handler().Enabled(context.Background(), LevelTrace)
+}
+
+func (this *DefaultSecurityFilterChain) allow(httpSecurity *HttpSecurity, ctx SecurityContext, handler SecurityHandler) bool {
+	auth := ctx.GetAuthentication()
+	if request := this.getAuthorizedHttpRequest(httpSecurity, ctx, handler); request != nil {
 		if request.Policy().Allow(auth) {
-			this.logger.Trace("Policy Allow", "method", handler.Method(), "path", handler.Path(), "policy", request.Policy(), "matcher", request.Matcher())
+			if this.traceEnabled() {
+				this.logger.Trace("Policy Allow", "method", handler.Method(), "path", handler.Path(), "policy", request.Policy(), "matcher", request.Matcher())
+			}
 			return true
 		}
-		this.logger.Trace("Policy Deny", "method", handler.Method(), "path", handler.Path(), "policy", request.Policy())
+		if this.traceEnabled() {
+			this.logger.Trace("Policy Deny", "method", handler.Method(), "path", handler.Path(), "policy", request.Policy())
+		}
 		return false
 	}
-	policy := this.getDefaultHttpPolicy(serverName, handler)
+	policy := this.getDefaultHttpPolicy(httpSecurity, ctx)
 	if policy.Allow(auth) {
-		this.logger.Trace("Default Policy Allow", "method", handler.Method(), "path", handler.Path(), "policy", policy)
+		if this.traceEnabled() {
+			this.logger.Trace("Default Policy Allow", "method", handler.Method(), "path", handler.Path(), "policy", policy)
+		}
 		return true
 	}
-	this.logger.Trace("Default Policy Deny", "method", handler.Method(), "path", handler.Path(), "policy", policy)
+	if this.traceEnabled() {
+		this.logger.Trace("Default Policy Deny", "method", handler.Method(), "path", handler.Path(), "policy", policy)
+	}
 	return false
 }

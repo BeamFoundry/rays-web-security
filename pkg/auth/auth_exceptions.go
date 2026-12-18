@@ -104,6 +104,8 @@ func (this *accountStatusError) AccountStatus() AccountStatusExceptionCause {
 	return this.cause
 }
 
+var accountStatusExceptionCauses = AccountStatusExceptionCause{}.New()
+
 // AccountExpiredException is an [AccountStatusException] used to describe an [AuthenticationError]
 // raised when an account is marked as expired.
 type AccountExpiredException struct {
@@ -115,7 +117,7 @@ var _ AccountStatusException = &AccountExpiredException{}
 // New() is the constructor for [AccountExpiredException].
 func (this AccountExpiredException) New(message string, authentication Authentication) *AccountExpiredException {
 	this.DefaultError = NewError("AccountExpiredException", message)
-	this.cause = AccountStatusExceptionCause{}.New().ACCOUNT_EXPIRED
+	this.cause = accountStatusExceptionCauses.ACCOUNT_EXPIRED
 	this.setAuthenticationRequest(authentication)
 	return &this
 }
@@ -131,7 +133,7 @@ var _ AccountStatusException = &CredentialsExpiredException{}
 // New() is the constructor for [CredentialsExpiredException].
 func (this CredentialsExpiredException) New(message string, authentication Authentication) *CredentialsExpiredException {
 	this.DefaultError = NewError("CredentialsExpiredException", message)
-	this.cause = AccountStatusExceptionCause{}.New().CREDENTIALS_EXPIRED
+	this.cause = accountStatusExceptionCauses.CREDENTIALS_EXPIRED
 	this.setAuthenticationRequest(authentication)
 	return &this
 }
@@ -147,7 +149,7 @@ var _ AccountStatusException = &DisabledException{}
 // New() is the constructor for [DisabledException].
 func (this DisabledException) New(message string, authentication Authentication) *DisabledException {
 	this.DefaultError = NewError("DisabledException", message)
-	this.cause = AccountStatusExceptionCause{}.New().DISABLED
+	this.cause = accountStatusExceptionCauses.DISABLED
 	this.setAuthenticationRequest(authentication)
 	return &this
 }
@@ -163,7 +165,7 @@ var _ AccountStatusException = &LockedException{}
 // New() is the constructor for [LockedException].
 func (this LockedException) New(message string, authentication Authentication) *LockedException {
 	this.DefaultError = NewError("LockedException", message)
-	this.cause = AccountStatusExceptionCause{}.New().LOCKED
+	this.cause = accountStatusExceptionCauses.LOCKED
 	this.setAuthenticationRequest(authentication)
 	return &this
 }

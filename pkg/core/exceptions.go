@@ -24,6 +24,21 @@ type DefaultSecurityFilterActionEnum struct {
 // DefaultSecurityFilterAction is an Enum alias for [DefaultSecurityFilterActionEnum]
 type DefaultSecurityFilterAction = Enum[DefaultSecurityFilterActionEnum]
 
+// DefaultSecurityFilterActions holds the initialized [DefaultSecurityFilterActionEnum] values.
+var DefaultSecurityFilterActions = DefaultSecurityFilterAction{}.New()
+
+var (
+	defaultSecurityFilterActionNextName     = DefaultSecurityFilterActions.NEXT.Name()
+	defaultSecurityFilterActionErrorName    = DefaultSecurityFilterActions.ERROR.Name()
+	defaultSecurityFilterActionRedirectName = DefaultSecurityFilterActions.REDIRECT.Name()
+	defaultSecurityFilterActionRenderName   = DefaultSecurityFilterActions.RENDER.Name()
+
+	nextSecurityFilterChainException = &DefaultSecurityFilterChainException{
+		DefaultError: NewError("Next", "You should process with the next filter"),
+		action:       DefaultSecurityFilterActions.NEXT,
+	}
+)
+
 // SecurityFilterChainException is an interface implementing [github.com/BeamFoundry/rays/pkg/lang.Exception].
 //
 // It is used to designed a way to create error reported by a [SecurityFilter] and be handled by a [SecurityHandler].
@@ -60,17 +75,26 @@ var _ SecurityFilterChainException = &DefaultSecurityFilterChainException{}
 
 // Action() implements [SecurityFilterChainException.Action].
 func (this *DefaultSecurityFilterChainException) Action() string {
-	return this.action.Name()
+	switch this.action {
+	case DefaultSecurityFilterActions.ERROR:
+		return defaultSecurityFilterActionErrorName
+	case DefaultSecurityFilterActions.REDIRECT:
+		return defaultSecurityFilterActionRedirectName
+	case DefaultSecurityFilterActions.RENDER:
+		return defaultSecurityFilterActionRenderName
+	default:
+		return defaultSecurityFilterActionNextName
+	}
 }
 
 // Handle() implements [SecurityFilterChainException.Handle].
 func (this *DefaultSecurityFilterChainException) Handle(handler SecurityHandler) error {
 	switch this.action {
-	case DefaultSecurityFilterAction{}.New().ERROR:
+	case DefaultSecurityFilterActions.ERROR:
 		return handler.Error(this.status, this.err.Message())
-	case DefaultSecurityFilterAction{}.New().REDIRECT:
+	case DefaultSecurityFilterActions.REDIRECT:
 		return handler.Redirect(this.arg, this.status)
-	case DefaultSecurityFilterAction{}.New().RENDER:
+	case DefaultSecurityFilterActions.RENDER:
 		return handler.RenderView(this.arg, this.data)
 	default:
 		return handler.Next()
@@ -83,7 +107,7 @@ func (this *DefaultSecurityFilterChainException) Handle(handler SecurityHandler)
 // To create a redirect, please use [DefaultSecurityFilterChainException.RedirectTo] or [DefaultSecurityFilterChainException.RedirectToWithCode]
 func (this DefaultSecurityFilterChainException) ReportError(err Error, code int) *DefaultSecurityFilterChainException {
 	this.DefaultError = NewError("Error", "You should report the inner error")
-	this.action = DefaultSecurityFilterAction{}.New().ERROR
+	this.action = DefaultSecurityFilterActions.ERROR
 	this.status = code
 	this.err = err
 	return &this
@@ -100,7 +124,7 @@ func (this DefaultSecurityFilterChainException) RedirectTo(url string) *DefaultS
 // using the provided code.
 func (this DefaultSecurityFilterChainException) RedirectToWithCode(url string, code int) *DefaultSecurityFilterChainException {
 	this.DefaultError = NewError("Redirect", fmt.Sprintf("You should send a redirect to '%s' with a %d HTTP status", url, code))
-	this.action = DefaultSecurityFilterAction{}.New().REDIRECT
+	this.action = DefaultSecurityFilterActions.REDIRECT
 	this.arg = url
 	this.status = code
 	return &this
@@ -109,17 +133,15 @@ func (this DefaultSecurityFilterChainException) RedirectToWithCode(url string, c
 // RenderView() creates a new [DefaultSecurityFilterChainException] for rendering a view, with the provided data map.
 func (this DefaultSecurityFilterChainException) RenderView(view string, data map[string]any) *DefaultSecurityFilterChainException {
 	this.DefaultError = NewError("RenderView", fmt.Sprintf("You should render the view '%s'", view))
-	this.action = DefaultSecurityFilterAction{}.New().RENDER
+	this.action = DefaultSecurityFilterActions.RENDER
 	this.arg = view
 	this.data = data
 	return &this
 }
 
-// Next() creates a new [DefaultSecurityFilterChainException] used to tell you framework to process with the next middleware.
+// Next() returns the shared [DefaultSecurityFilterChainException] used to tell your framework to process with the next middleware.
 func (this DefaultSecurityFilterChainException) Next() *DefaultSecurityFilterChainException {
-	this.DefaultError = NewError("Next", "You should process with the next filter")
-	this.action = DefaultSecurityFilterAction{}.New().NEXT
-	return &this
+	return nextSecurityFilterChainException
 }
 
 // ReportedError() returns the configured [Error].

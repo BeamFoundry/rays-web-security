@@ -15,28 +15,51 @@ type HttpMatcherEnum struct {
 	METHOD_AND_PATHS Enum[HttpMatcherEnum]
 }
 
+var httpMatchers = Enum[HttpMatcherEnum]{}.New()
+
 // HttpMatcher provides additional function around a [HttpMatcherEnum]
 type HttpMatcher struct {
-	paths   []*AntMatcher
-	matcher Enum[HttpMatcherEnum]
-	method  HttpMethod
+	methodStr string
+	str       string
+	paths     []*AntMatcher
+	matcher   Enum[HttpMatcherEnum]
+	method    HttpMethod
+}
+
+func newHttpMatcher(matcher Enum[HttpMatcherEnum], method HttpMethod, paths []*AntMatcher) *HttpMatcher {
+	m := &HttpMatcher{
+		paths:   paths,
+		matcher: matcher,
+		method:  method,
+	}
+	switch matcher {
+	case httpMatchers.METHOD:
+		m.methodStr = method.String()
+		m.str = fmt.Sprintf("%s[%s]", matcher, m.methodStr)
+	case httpMatchers.METHOD_AND_PATHS:
+		m.methodStr = method.String()
+		m.str = fmt.Sprintf("%s%s", m.methodStr, paths)
+	default:
+		m.str = fmt.Sprintf("%s%s", matcher, paths)
+	}
+	return m
 }
 
 // Match will return true if this HttpMatcher match the provided method and path.
 func (this *HttpMatcher) Match(method, path string) bool {
 	switch this.matcher {
-	case Enum[HttpMatcherEnum]{}.New().METHOD:
-		if method == this.method.String() {
+	case httpMatchers.METHOD:
+		if method == this.methodStr {
 			return true
 		}
-	case Enum[HttpMatcherEnum]{}.New().METHOD_AND_PATHS:
-		if method != this.method.String() {
+	case httpMatchers.METHOD_AND_PATHS:
+		if method != this.methodStr {
 			return false
 		}
 	default:
 	}
 	for _, matcher := range this.paths {
-		if matcher.Match([]byte(path)) {
+		if matcher.MatchString(path) {
 			return true
 		}
 	}
@@ -45,12 +68,5 @@ func (this *HttpMatcher) Match(method, path string) bool {
 
 // String() returns a visual representation of this HttpMatcher rule.
 func (this *HttpMatcher) String() string {
-	switch this.matcher {
-	case Enum[HttpMatcherEnum]{}.New().METHOD:
-		return fmt.Sprintf("%s[%s]", this.matcher, this.method)
-	case Enum[HttpMatcherEnum]{}.New().METHOD_AND_PATHS:
-		return fmt.Sprintf("%s%s", this.method, this.paths)
-	default:
-		return fmt.Sprintf("%s%s", this.matcher, this.paths)
-	}
+	return this.str
 }
