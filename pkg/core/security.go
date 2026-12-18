@@ -4,6 +4,9 @@ import (
 	"crypto/tls"
 	"net/http"
 	"net/url"
+
+	. "github.com/BeamFoundry/rays/pkg/core"
+	. "github.com/BeamFoundry/rays/pkg/lang"
 )
 
 // SecurityContext is an object popuplated inside the [SecurityContextHolder] during the Authentication phase.
@@ -148,8 +151,66 @@ type SecurityAppHandler interface {
 	PostAuthorizationFilter(handler SecurityHandler)
 }
 
+// SecurityEngine is implemented by web framework connectors (such as rays-fiber or rays-echo)
+// to declare the derived [github.com/BeamFoundry/rays/pkg/core.Server] attribute prefix they own.
+//
+// Each registered engine's prefix is used by [SecurityFilterChain] to validate and resolve
+// [github.com/BeamFoundry/rays-web-security/pkg/config.HttpSecurity] server bindings without
+// collisions across web frameworks.
+type SecurityEngine interface {
+	// ServerPrefix() returns the framework's derived Server attribute prefix without a trailing dot
+	// (for example, "rays.fiber" or "rays.echo").
+	ServerPrefix() string
+}
+
+// DefaultSecurityEngine is a ready-to-use implementation of [SecurityEngine] that web framework
+// connectors can return from a [github.com/BeamFoundry/rays/pkg/core.Configuration] factory method
+// or register as a Beam to declare their derived [github.com/BeamFoundry/rays/pkg/core.Server]
+// attribute prefix.
+//
+// Example:
+//
+//	func (this *FiberSecurityConfiguration) SecurityEngine() SecurityEngine {
+//	    return DefaultSecurityEngine{}.New("rays.fiber")
+//	}
+type DefaultSecurityEngine struct {
+	engine string
+}
+
+var _ SecurityEngine = &DefaultSecurityEngine{}
+
+// New() creates a new [DefaultSecurityEngine] configured with the given derived Server attribute
+// prefix without a trailing dot (for example, "rays.fiber" or "rays.echo").
+func (this DefaultSecurityEngine) New(engine string) *DefaultSecurityEngine {
+	this.engine = engine
+	return &this
+}
+
+// ServerPrefix() implements [SecurityEngine.ServerPrefix].
+func (this *DefaultSecurityEngine) ServerPrefix() string {
+	return this.engine
+}
+
+// SecurityFilterChain wires HTTP security middlewares and endpoint registrations onto a
+// web framework's [SecurityAppHandler] for a given server name.
+//
+// Implementations are [Component] Beams whose PostConstruct validates [SecurityEngine] prefixes
+// and normalizes HttpSecurity server bindings during the Component initialization phase.
+// Connectors invoking [SecurityFilterChain.HasHttpSecurity] or [SecurityFilterChain.Initialize]
+// from PostConstruct should therefore run in a later stereotype phase — ideally [Application]
+// (for [BeamRunner] web servers), or [Service] at earliest.
 type SecurityFilterChain interface {
-	Initialize(serverName string, app SecurityAppHandler)
+	Component
+
+	// HasHttpSecurity() reports whether any HttpSecurity configuration is bound to serverName.
+	// It returns an [Error] if serverName is empty, ambiguous, or does not match a registered
+	// [SecurityEngine] when one or more engines are registered.
+	HasHttpSecurity(serverName string) (bool, Error)
+
+	// Initialize() validates serverName and configures the security filter chain on app.
+	// It returns an [Error] if serverName is empty, ambiguous, or does not match a registered
+	// [SecurityEngine] when one or more engines are registered.
+	Initialize(serverName string, app SecurityAppHandler) Error
 }
 
 // SecurityFilter is an interface describing a filter used to Authenticate a user.

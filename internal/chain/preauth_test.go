@@ -84,7 +84,7 @@ var _ = Describe("PreAuthenticationFilter", func() {
 		chain = GetBeamDefaultInstance[SecurityFilterChain]()
 		Expect(chain).NotTo(BeNil())
 		app = NewMockSecurityAppHandler()
-		chain.Initialize("primary", app)
+		Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 	})
 
 	It("authenticates a request carrying principal and role headers and extracts credentials", func() {
@@ -268,7 +268,7 @@ var _ = Describe("PreAuthFilter Edge Cases and Additional Capabilities", func() 
 
 		chain := GetBeamDefaultInstance[SecurityFilterChain]()
 		app := NewMockSecurityAppHandler()
-		chain.Initialize("primary", app)
+		Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 		u := ValErr(url.Parse("http://www.example.com/any"))
 		handler := NewMockSecurityHandler(HttpMethods.GET, u)
@@ -342,7 +342,7 @@ var _ = Describe("PreAuthFilter Edge Cases and Additional Capabilities", func() 
 
 		c := GetBeamDefaultInstance[SecurityFilterChain]()
 		a := NewMockSecurityAppHandler()
-		c.Initialize("primary", a)
+		Expect(c.Initialize("primary", a)).NotTo(HaveOccurred())
 
 		u := ValErr(url.Parse("http://www.example.com/api/test"))
 		h := NewMockSecurityHandler(HttpMethods.GET, u)
@@ -373,7 +373,7 @@ var _ = Describe("PreAuthFilter Edge Cases and Additional Capabilities", func() 
 
 		c := GetBeamDefaultInstance[SecurityFilterChain]()
 		a := NewMockSecurityAppHandler()
-		c.Initialize("primary", a)
+		Expect(c.Initialize("primary", a)).NotTo(HaveOccurred())
 
 		u := ValErr(url.Parse("http://www.example.com/api/proxy/data"))
 		h := NewMockSecurityHandler(HttpMethods.GET, u)
@@ -416,7 +416,7 @@ var _ = Describe("PreAuthFilter Edge Cases and Additional Capabilities", func() 
 
 		c := GetBeamDefaultInstance[SecurityFilterChain]()
 		a := NewMockSecurityAppHandler()
-		c.Initialize("primary", a)
+		Expect(c.Initialize("primary", a)).NotTo(HaveOccurred())
 
 		// Request without cert (untrusted connection)
 		u := ValErr(url.Parse("http://www.example.com/api/proxy/data"))
@@ -450,7 +450,7 @@ var _ = Describe("PreAuthFilter Edge Cases and Additional Capabilities", func() 
 
 		c := GetBeamDefaultInstance[SecurityFilterChain]()
 		a := NewMockSecurityAppHandler()
-		c.Initialize("primary", a)
+		Expect(c.Initialize("primary", a)).NotTo(HaveOccurred())
 
 		u := ValErr(url.Parse("http://www.example.com/api/proxy/data"))
 		h := NewMockSecurityHandler(HttpMethods.GET, u)
@@ -488,7 +488,7 @@ var _ = Describe("PreAuthFilter Edge Cases and Additional Capabilities", func() 
 
 		c := GetBeamDefaultInstance[SecurityFilterChain]()
 		a := NewMockSecurityAppHandler()
-		c.Initialize("primary", a)
+		Expect(c.Initialize("primary", a)).NotTo(HaveOccurred())
 
 		u := ValErr(url.Parse("http://www.example.com/api/custom/resource"))
 		h := NewMockSecurityHandler(HttpMethods.GET, u)
@@ -528,7 +528,7 @@ var _ = Describe("PreAuthFilter Edge Cases and Additional Capabilities", func() 
 
 		c := GetBeamDefaultInstance[SecurityFilterChain]()
 		a := NewMockSecurityAppHandler()
-		c.Initialize("primary", a)
+		Expect(c.Initialize("primary", a)).NotTo(HaveOccurred())
 
 		u := ValErr(url.Parse("http://www.example.com/api/db/profile"))
 		h := NewMockSecurityHandler(HttpMethods.GET, u)

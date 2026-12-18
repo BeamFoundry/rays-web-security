@@ -110,7 +110,7 @@ var _ = Describe("TokenBasedRememberMeService", func() {
 			Expect(remember.CookieSecure()).To(BeFalse())
 			Expect(remember.Validity()).To(Equal(1209600))
 		*/
-		chain.Initialize("primary", app)
+		Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 	})
 	Context("With a blank handler", func() {
 		It("can be used", func() {

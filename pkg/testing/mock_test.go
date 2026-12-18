@@ -327,7 +327,7 @@ var _ = Describe("Mock Security Filter ", func() {
 				chain := GetBeamDefaultInstance[SecurityFilterChain]()
 				Expect(chain).NotTo(BeNil())
 				app := NewMockSecurityAppHandler()
-				chain.Initialize("primary", app)
+				Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 				ex := Try(
 					func() {
@@ -396,7 +396,7 @@ var _ = Describe("Mock Security Filter ", func() {
 				chain := GetBeamDefaultInstance[SecurityFilterChain]()
 				Expect(chain).NotTo(BeNil())
 				app := NewMockSecurityAppHandler()
-				chain.Initialize("primary", app)
+				Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 				base64encode := func(src string) string {
 					return base64.StdEncoding.EncodeToString([]byte(src))
