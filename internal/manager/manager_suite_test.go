@@ -98,6 +98,9 @@ var _ = Describe("AuthenticationAuthenticationManager", func() {
 			Expect(err).To(HaveOccurred())
 			_, err = manager.Authenticate(UsernamePasswordAuthenticationToken{}.New("disabled", "disabled"))
 			Expect(err).To(HaveOccurred())
+
+			_, err = manager.Authenticate(AnonymousAuthenticationToken{}.New())
+			Expect(err).NotTo(HaveOccurred())
 		})
 	})
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"unicode"
@@ -431,7 +432,11 @@ func (this *DefaultSecurityFilterChain) authorizationFilter(httpSecurity *HttpSe
 		// TODO: Maybe retry each filters to authenticate and if one returns an error
 		// use the corresponding AuthenticationRequired method, or the last one if all returns next.
 		filters := httpSecurity.Filters()
-		ex = filters[len(filters)-1].AuthenticationRequired(handler)
+		if len(filters) == 0 {
+			ex = DefaultSecurityFilterChainException{}.ReportError(NewError("HttpException", "Authentication Required"), http.StatusUnauthorized)
+		} else {
+			ex = filters[len(filters)-1].AuthenticationRequired(handler)
+		}
 	}
 	return ex
 }

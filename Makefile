@@ -1,5 +1,7 @@
 BENCH_OUT ?= benchmark.out
 BENCH_TIME ?= 2s
+export BENCH_OUT
+export BENCH_TIME
 
 .PHONY: all
 all: test
@@ -15,7 +17,8 @@ fix: fmt
 
 .PHONY: clean
 clean:
-	rm -f coverprofile.out "$(BENCH_OUT)" "$(BENCH_OUT)".tmp.*
+	@rm -f coverprofile.out
+	@if [ -n "$$BENCH_OUT" ]; then rm -f -- "$$BENCH_OUT" "$$BENCH_OUT".tmp.*; fi
 
 .PHONY: test
 test: fmt
@@ -27,11 +30,20 @@ validate: fix test
 
 .PHONY: benchmark
 benchmark:
-	@bash -o pipefail -c 'tmp=$$(mktemp "$(BENCH_OUT).tmp.XXXXXX") && trap "rm -f \"$$tmp\"" EXIT && go test -run="^$$" -bench=. -benchmem -benchtime="$(BENCH_TIME)" ./pkg/testing | grep -E "^(goos:|goarch:|pkg:|cpu:|Benchmark|PASS|ok)" | tee "$$tmp" && chmod "$$(printf "%04o" $$((0666 & ~8#$$(umask))))" "$$tmp" && mv -f "$$tmp" "$(BENCH_OUT)"'
+	@bash -o pipefail -c ' \
+		test -n "$$BENCH_OUT" || { echo "BENCH_OUT must not be empty" >&2; exit 1; }; \
+		tmp=$$(mktemp "$$BENCH_OUT.tmp.XXXXXX") || exit 1; \
+		cleanup() { rm -f -- "$$tmp"; }; \
+		trap cleanup EXIT; \
+		go test -run="^$$" -bench=. -benchmem -benchtime="$$BENCH_TIME" ./pkg/testing | tee -- "$$tmp" || exit 1; \
+		chmod "$$(printf "%04o" $$((0666 & ~8#$$(umask))))" -- "$$tmp" || exit 1; \
+		mv -f -- "$$tmp" "$$BENCH_OUT" \
+	'
 
 .PHONY: benchmark-report
 benchmark-report:
-	@if [ ! -f "$(BENCH_OUT)" ]; then $(MAKE) benchmark; fi
+	@test -n "$$BENCH_OUT" || { echo "BENCH_OUT must not be empty" >&2; exit 1; }
+	@if [ ! -f "$$BENCH_OUT" ]; then $(MAKE) benchmark; fi
 	@awk '\
 		/^goos:/   { goos = $$2 } \
 		/^goarch:/ { goarch = $$2 } \
@@ -64,4 +76,4 @@ benchmark-report:
 				printf "%-40s %11.1f %12s %13.0f %10d %10d\n", names[i], nss[i], ov, rps, bytess[i], allocss[i]; \
 			} \
 			printf "\n"; \
-		}' "$(BENCH_OUT)"
+		}' < "$$BENCH_OUT"
