@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 
 	. "github.com/BeamFoundry/rays/pkg/lang"
@@ -20,7 +19,11 @@ type HttpPolicyEnum struct {
 	AUTHENTICATED Enum[HttpPolicyEnum]
 }
 
+var httpPolicies = Enum[HttpPolicyEnum]{}.New()
+
 type HttpPolicy struct {
+	str         string
+	debugValue  string
 	authorities []string
 	policy      Enum[HttpPolicyEnum]
 }
@@ -28,26 +31,32 @@ type HttpPolicy struct {
 func (this HttpPolicy) newPolicy(policy Enum[HttpPolicyEnum], authorities []string) *HttpPolicy {
 	this.policy = policy
 	this.authorities = authorities
+	switch policy {
+	case httpPolicies.HAS_AUTHORITY, httpPolicies.HAS_ANY_AUTHORITY:
+		this.str = fmt.Sprintf("%s%s", policy, authorities)
+	default:
+		this.str = policy.String()
+	}
+	this.debugValue = "POLICY:" + this.str
 	return &this
 }
 
 func (this *HttpPolicy) Allow(authentication Authentication) bool {
 	switch this.policy {
-	case Enum[HttpPolicyEnum]{}.New().PERMIT_ALL:
+	case httpPolicies.PERMIT_ALL:
 		return true
-	case Enum[HttpPolicyEnum]{}.New().DENY_ALL:
+	case httpPolicies.DENY_ALL:
 		return false
-	case Enum[HttpPolicyEnum]{}.New().HAS_AUTHORITY, Enum[HttpPolicyEnum]{}.New().HAS_ANY_AUTHORITY:
+	case httpPolicies.HAS_AUTHORITY, httpPolicies.HAS_ANY_AUTHORITY:
 		for _, authority := range authentication.GetAuthorities() {
 			if slices.Contains(this.authorities, authority.Authority()) {
 				return true
 			}
 		}
-	case Enum[HttpPolicyEnum]{}.New().ANONYMOUS:
-		if reflect.TypeOf(authentication) == reflect.TypeFor[*AnonymousAuthenticationToken]() {
-			return true
-		}
-	case Enum[HttpPolicyEnum]{}.New().AUTHENTICATED:
+	case httpPolicies.ANONYMOUS:
+		_, ok := authentication.(*AnonymousAuthenticationToken)
+		return ok
+	case httpPolicies.AUTHENTICATED:
 		return authentication.IsAuthenticated()
 	default:
 	}
@@ -55,12 +64,12 @@ func (this *HttpPolicy) Allow(authentication Authentication) bool {
 }
 
 func (this *HttpPolicy) String() string {
-	switch this.policy {
-	case Enum[HttpPolicyEnum]{}.New().HAS_AUTHORITY, Enum[HttpPolicyEnum]{}.New().HAS_ANY_AUTHORITY:
-		return fmt.Sprintf("%s%s", this.policy, this.authorities)
-	default:
-		return this.policy.String()
-	}
+	return this.str
+}
+
+// DebugValue() returns the precomputed debug string for this policy.
+func (this *HttpPolicy) DebugValue() string {
+	return this.debugValue
 }
 
 // HttpPolicyConfigurer is a generic type used to set the HttpPolicy on another object of type S.
@@ -77,13 +86,13 @@ func (this HttpPolicyConfigurer[S]) newConfigurer(next S, setter func(*HttpPolic
 
 // PermitAll() configure the HttpPolicy to permit all access.
 func (this *HttpPolicyConfigurer[S]) PermitAll() S {
-	this.setter(HttpPolicy{}.newPolicy(Enum[HttpPolicyEnum]{}.New().PERMIT_ALL, []string{}))
+	this.setter(HttpPolicy{}.newPolicy(httpPolicies.PERMIT_ALL, []string{}))
 	return this.next
 }
 
 // DenyAll() configure the HttpPolicy to deny all access.
 func (this *HttpPolicyConfigurer[S]) DenyAll() S {
-	this.setter(HttpPolicy{}.newPolicy(Enum[HttpPolicyEnum]{}.New().DENY_ALL, []string{}))
+	this.setter(HttpPolicy{}.newPolicy(httpPolicies.DENY_ALL, []string{}))
 	return this.next
 }
 
@@ -91,7 +100,7 @@ func (this *HttpPolicyConfigurer[S]) DenyAll() S {
 //
 // An authority is for example "ROLE_USER".
 func (this *HttpPolicyConfigurer[S]) HasAuthority(authority string) S {
-	this.setter(HttpPolicy{}.newPolicy(Enum[HttpPolicyEnum]{}.New().HAS_AUTHORITY, []string{authority}))
+	this.setter(HttpPolicy{}.newPolicy(httpPolicies.HAS_AUTHORITY, []string{authority}))
 	return this.next
 }
 
@@ -99,7 +108,7 @@ func (this *HttpPolicyConfigurer[S]) HasAuthority(authority string) S {
 //
 // WARNING: A role is for example "USER". Internally it will be converted to an authority of "ROLE_USER".
 func (this *HttpPolicyConfigurer[S]) HasRole(role string) S {
-	this.setter(HttpPolicy{}.newPolicy(Enum[HttpPolicyEnum]{}.New().HAS_AUTHORITY, []string{"ROLE_" + role}))
+	this.setter(HttpPolicy{}.newPolicy(httpPolicies.HAS_AUTHORITY, []string{"ROLE_" + role}))
 	return this.next
 }
 
@@ -107,7 +116,7 @@ func (this *HttpPolicyConfigurer[S]) HasRole(role string) S {
 //
 // NOTE: An authority is for example "ROLE_USER".
 func (this *HttpPolicyConfigurer[S]) HasAnyAuthority(authorities []string) S {
-	this.setter(HttpPolicy{}.newPolicy(Enum[HttpPolicyEnum]{}.New().HAS_ANY_AUTHORITY, authorities))
+	this.setter(HttpPolicy{}.newPolicy(httpPolicies.HAS_ANY_AUTHORITY, authorities))
 	return this.next
 }
 
@@ -119,18 +128,18 @@ func (this *HttpPolicyConfigurer[S]) HasAnyRole(roles []string) S {
 	for _, role := range roles {
 		authorities = append(authorities, "ROLE_"+role)
 	}
-	this.setter(HttpPolicy{}.newPolicy(Enum[HttpPolicyEnum]{}.New().HAS_ANY_AUTHORITY, authorities))
+	this.setter(HttpPolicy{}.newPolicy(httpPolicies.HAS_ANY_AUTHORITY, authorities))
 	return this.next
 }
 
 // Anonymous() configure the HttpPolicy to permit access only to anonymous users.
 func (this *HttpPolicyConfigurer[S]) Anonymous() S {
-	this.setter(HttpPolicy{}.newPolicy(Enum[HttpPolicyEnum]{}.New().ANONYMOUS, []string{}))
+	this.setter(HttpPolicy{}.newPolicy(httpPolicies.ANONYMOUS, []string{}))
 	return this.next
 }
 
 // Authenticated() configure the HttpPolicy to permit access only to authenticated users.
 func (this *HttpPolicyConfigurer[S]) Authenticated() S {
-	this.setter(HttpPolicy{}.newPolicy(Enum[HttpPolicyEnum]{}.New().AUTHENTICATED, []string{}))
+	this.setter(HttpPolicy{}.newPolicy(httpPolicies.AUTHENTICATED, []string{}))
 	return this.next
 }

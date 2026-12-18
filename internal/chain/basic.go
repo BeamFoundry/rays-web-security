@@ -45,7 +45,7 @@ func (this *BasicAuthFilter) Authenticate(handler SecurityHandler) SecurityFilte
 	header := handler.Header("Authorization")
 	if header == "" {
 		return DefaultSecurityFilterChainException{}.Next()
-	} else if len(header) <= 6 || !String(header[:6]).ToLowerCase().Equals("basic ") {
+	} else if len(header) <= 6 || !strings.EqualFold(header[:6], "basic ") {
 		err := NewError("IllegalArgumentException", "'Authorization' header must start with 'Basic'")
 		return DefaultSecurityFilterChainException{}.ReportError(err, http.StatusBadRequest)
 	}

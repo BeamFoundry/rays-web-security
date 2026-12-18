@@ -1,10 +1,11 @@
 package manager
 
 import (
+	"context"
+	"fmt"
 	"reflect"
 
 	. "github.com/BeamFoundry/rays/pkg/core"
-	. "github.com/BeamFoundry/rays/pkg/lang"
 
 	. "github.com/BeamFoundry/rays-web-security/pkg/auth"
 	. "github.com/BeamFoundry/rays-web-security/pkg/core"
@@ -22,35 +23,44 @@ var _ AuthenticationManager = &AuthenticationProviderManager{}
 var _, _ = any(&AuthenticationProviderManager{}).(Stereotype)
 
 func (this *AuthenticationProviderManager) Authenticate(authentication Authentication) (Authentication, AuthenticationException) {
-	var err Error
+	traceEnabled := this.logger.Handler().Enabled(context.Background(), LevelTrace)
+	debugEnabled := this.logger.Handler().Enabled(context.Background(), LevelDebug)
 	for _, p := range this.providers {
 		if !p.Supports(authentication) {
-			this.logger.Trace("AuthenticationProviderManager : Unsupported provider for authentication type", "provider", reflect.TypeOf(p), "authentication", reflect.TypeOf(authentication))
+			if traceEnabled {
+				this.logger.Trace("AuthenticationProviderManager : Unsupported provider for authentication type", "provider", reflect.TypeOf(p), "authentication", reflect.TypeOf(authentication))
+			}
 			continue
 		}
-		this.logger.Debug("Supported provider", "type", reflect.TypeOf(p))
-		err = Try(
-			func() {
-				authentication = RaiseVal(p.Authenticate(authentication))
-				this.logger.Trace("Successful", "Authentication", authentication)
-			},
-			Catch(func(err AccountStatusException) Error {
-				this.logger.Error("AccountStatusException", "message", err.Error())
-				return err
-			}),
-			Catch(func(err AuthenticationException) Error {
-				this.logger.Error("AuthenticationException", "message", err.Error())
-				return err
-			}),
-			Catch(func(err Error) Error {
-				return InternalAuthenticationException{}.New("An unknown authentication error occurred: "+err.Message(), authentication)
-			}),
-		)
-
-		if exception, ok := err.(AuthenticationException); ok {
-			return authentication, exception
+		if debugEnabled {
+			this.logger.Debug("Supported provider", "type", reflect.TypeOf(p))
 		}
-		return authentication, nil
+		auth, ex := this.authenticateWithProvider(p, authentication)
+		if ex != nil {
+			return authentication, ex
+		}
+		if traceEnabled {
+			this.logger.Trace("Successful", "Authentication", auth)
+		}
+		return auth, nil
 	}
 	return authentication, ProviderNotFoundException{}.New("Not able to find an AuthenticationProvider to validate this Authentication", authentication)
+}
+
+func (this *AuthenticationProviderManager) authenticateWithProvider(p AuthenticationProvider, authentication Authentication) (auth Authentication, authEx AuthenticationException) {
+	defer func() {
+		if r := recover(); r != nil {
+			authEx = InternalAuthenticationException{}.New(fmt.Sprintf("An unknown authentication error occurred: %v", r), authentication)
+		}
+	}()
+
+	auth, authEx = p.Authenticate(authentication)
+	if authEx != nil {
+		if _, ok := authEx.(AccountStatusException); ok {
+			this.logger.Error("AccountStatusException", "message", authEx.Error())
+		} else {
+			this.logger.Error("AuthenticationException", "message", authEx.Error())
+		}
+	}
+	return auth, authEx
 }

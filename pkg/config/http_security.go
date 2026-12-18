@@ -17,19 +17,20 @@ import (
 // NOTE: More than one HttpSecurity object may be registered for the same [Server], with at most
 // one without any path AntMatchers.
 type HttpSecurity struct {
-	rememberme         RememberMeService
-	httpPolicy         *HttpPolicy
-	csrf               *CsrfEnabler
-	formLogin          *FormLogin
-	preAuth            *PreAuth
-	filters            []SecurityFilter
-	customFilterNames  []string
-	securityFilters    map[string]any
-	injectedFilters    map[string]SecurityFilter `@:"Inject"`
-	authorizedRequests []*AuthorizedHttpRequest
-	matchers           []*AntMatcher
-	session            SessionCreationPolicy
-	basic              bool
+	rememberme            RememberMeService
+	httpPolicy            *HttpPolicy
+	csrf                  *CsrfEnabler
+	formLogin             *FormLogin
+	preAuth               *PreAuth
+	filters               []SecurityFilter
+	customFilterNames     []string
+	securityFilters       map[string]any
+	injectedFilters       map[string]SecurityFilter `@:"Inject"`
+	authorizedRequests    []*AuthorizedHttpRequest
+	matchers              []*AntMatcher
+	session               SessionCreationPolicy
+	basic                 bool
+	hasSessionAwareFilter bool
 }
 
 // PostConstruct() implements [BeamPostConstruct]
@@ -64,6 +65,12 @@ func (this *HttpSecurity) PostConstruct() Error {
 	}
 	if filter, ok := this.injectedFilters["formLoginFilter"]; ok {
 		addFilter(filter)
+	}
+	for _, filter := range this.filters {
+		if _, ok := filter.(SessionAwareFilter); ok {
+			this.hasSessionAwareFilter = true
+			break
+		}
 	}
 	return nil
 }
@@ -114,6 +121,11 @@ func (this *HttpSecurity) Matchers() []*AntMatcher {
 // for FormLogin  or BasicAuth which will be included automatically.
 func (this *HttpSecurity) Filters() []SecurityFilter {
 	return this.filters
+}
+
+// HasSessionAwareFilter() reports whether any configured filter implements [SessionAwareFilter].
+func (this *HttpSecurity) HasSessionAwareFilter() bool {
+	return this.hasSessionAwareFilter
 }
 
 // SecurityFilters() returns the configured custom security filter configurations.
@@ -245,7 +257,7 @@ func (this *HttpSecurityBuilder) Build() *HttpSecurity {
 		this.httpSecurity.csrf = &CsrfEnabler{}
 	}
 	if this.httpSecurity.httpPolicy == nil {
-		this.httpSecurity.httpPolicy = HttpPolicy{}.newPolicy(Enum[HttpPolicyEnum]{}.New().PERMIT_ALL, []string{})
+		this.httpSecurity.httpPolicy = HttpPolicy{}.newPolicy(httpPolicies.PERMIT_ALL, []string{})
 	}
 	if this.httpSecurity.securityFilters == nil {
 		this.httpSecurity.securityFilters = make(map[string]any)

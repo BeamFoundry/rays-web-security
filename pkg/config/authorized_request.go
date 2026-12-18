@@ -1,7 +1,6 @@
 package config
 
 import (
-	. "github.com/BeamFoundry/rays/pkg/lang"
 	. "github.com/BeamFoundry/rays/pkg/util"
 	. "github.com/BeamFoundry/rays/pkg/web"
 )
@@ -12,6 +11,7 @@ import (
 type AuthorizedHttpRequest struct {
 	httpMatcher *HttpMatcher
 	httpPolicy  *HttpPolicy
+	debugValue  string
 }
 
 // Matcher() returns the configured [HttpMatcher]
@@ -22,6 +22,11 @@ func (this *AuthorizedHttpRequest) Matcher() *HttpMatcher {
 // Policy() returns the configured [httpPolicy]
 func (this *AuthorizedHttpRequest) Policy() *HttpPolicy {
 	return this.httpPolicy
+}
+
+// DebugValue() returns the precomputed debug string combining matcher and policy.
+func (this *AuthorizedHttpRequest) DebugValue() string {
+	return this.debugValue
 }
 
 // AuthorizedHttpRequestConfigurer is a builder for [AuthorizedHttpRequest] used by [HttpSecurityBuilder].
@@ -40,7 +45,9 @@ func (this *AuthorizedHttpRequestConfigurer) policySelector() *HttpPolicyConfigu
 		this,
 		func(httpPolicy *HttpPolicy) {
 			authorized := this.next.httpSecurity.authorizedRequests
-			authorized[len(authorized)-1].httpPolicy = httpPolicy
+			req := authorized[len(authorized)-1]
+			req.httpPolicy = httpPolicy
+			req.debugValue = "MATCHER:" + req.httpMatcher.String() + " " + httpPolicy.DebugValue()
 		},
 	)
 }
@@ -61,19 +68,19 @@ func (this *AuthorizedHttpRequestConfigurer) matchPaths(path string, paths []str
 
 // Paths() add a matching rule for the provided paths.
 func (this *AuthorizedHttpRequestConfigurer) Paths(path string, paths ...string) *HttpPolicyConfigurer[*AuthorizedHttpRequestConfigurer] {
-	this.setHttpMatcher(&HttpMatcher{matcher: Enum[HttpMatcherEnum]{}.New().PATHS, paths: this.matchPaths(path, paths)})
+	this.setHttpMatcher(newHttpMatcher(httpMatchers.PATHS, HttpMethod{}, this.matchPaths(path, paths)))
 	return this.policySelector()
 }
 
 // Method() add a matchig rule for this particular HttpMethod.
 func (this *AuthorizedHttpRequestConfigurer) Method(method HttpMethod) *HttpPolicyConfigurer[*AuthorizedHttpRequestConfigurer] {
-	this.setHttpMatcher(&HttpMatcher{matcher: Enum[HttpMatcherEnum]{}.New().METHOD, method: method})
+	this.setHttpMatcher(newHttpMatcher(httpMatchers.METHOD, method, nil))
 	return this.policySelector()
 }
 
 // MethodAndPaths() add a matching rule for this particular HttpMethod and the provided paths.
 func (this *AuthorizedHttpRequestConfigurer) MethodAndPaths(method HttpMethod, path string, paths ...string) *HttpPolicyConfigurer[*AuthorizedHttpRequestConfigurer] {
-	this.setHttpMatcher(&HttpMatcher{matcher: Enum[HttpMatcherEnum]{}.New().METHOD_AND_PATHS, paths: this.matchPaths(path, paths), method: method})
+	this.setHttpMatcher(newHttpMatcher(httpMatchers.METHOD_AND_PATHS, method, this.matchPaths(path, paths)))
 	return this.policySelector()
 }
 

@@ -656,4 +656,39 @@ var _ = Describe("SecurityFilterChain", func() {
 			Expect(ex).To(HaveOccurred())
 		})
 	})
+
+	Context("With TRACE logging enabled", func() {
+		BeforeEach(func() {
+			Expect(GetContainer().LoadConfigAt(map[string]any{"level": "TRACE"}, "rays.logging")).NotTo(HaveOccurred())
+			httpSecurity := (&HttpSecurityBuilder{}).
+				AuthorizedHTTPRequests().
+				Paths("/admin/**").HasRole("ADMIN").
+				And().
+				AnyRequest().HasRole("USER").
+				Basic().
+				Build()
+			AddBeamFor(httpSecurity)
+			Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+		})
+
+		It("logs allow and deny trace diagnostics", func() {
+			chain := GetBeamDefaultInstance[SecurityFilterChain]()
+			app := NewMockSecurityAppHandler()
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
+
+			// Policy deny + default policy deny
+			Expect(app.Execute(NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/admin/panel"))))).To(HaveOccurred())
+			Expect(app.Execute(NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/other"))))).To(HaveOccurred())
+
+			// Policy allow + default policy allow
+			auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:admin"))
+			adminHandler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/admin/panel")))
+			adminHandler.SetHeader("Authorization", auth)
+			Expect(app.Execute(adminHandler)).NotTo(HaveOccurred())
+
+			defaultHandler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/other")))
+			defaultHandler.SetHeader("Authorization", auth)
+			Expect(app.Execute(defaultHandler)).NotTo(HaveOccurred())
+		})
+	})
 })

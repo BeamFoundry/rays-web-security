@@ -49,12 +49,28 @@ func (this *UserDetailsServiceConfiguration) UserDetailsService(
 		WithPassword("locked").
 		SetLocked(true).
 		WithAuthorities([]GrantedAuthority{Authority("ROLE_USER")}).Build()
+	userDetailsService.NewUser().
+		WithUsername("expired").
+		WithPassword("expired").
+		SetAccountExpired(true).
+		WithAuthorities([]GrantedAuthority{Authority("ROLE_USER")}).Build()
+	userDetailsService.NewUser().
+		WithUsername("credexpired").
+		WithPassword("credexpired").
+		SetCredentialsExpired(true).
+		WithAuthorities([]GrantedAuthority{Authority("ROLE_USER")}).Build()
+	userDetailsService.NewUser().
+		WithUsername("disabled").
+		WithPassword("disabled").
+		SetDisabled(true).
+		WithAuthorities([]GrantedAuthority{Authority("ROLE_USER")}).Build()
 	return userDetailsService
 }
 
 var _ = Describe("AuthenticationAuthenticationManager", func() {
 	Context("With an UserDetailsService", func() {
 		It("can authenticate a user", func() {
+			Expect(GetContainer().LoadConfigAt(map[string]any{"level": "TRACE"}, "rays.logging")).NotTo(HaveOccurred())
 			AddBeamFor(&UserDetailsServiceConfiguration{})
 			GetContainer().EnableScanning()
 			Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
@@ -75,6 +91,12 @@ var _ = Describe("AuthenticationAuthenticationManager", func() {
 			Expect(err).To(HaveOccurred())
 
 			_, err = manager.Authenticate(UsernamePasswordAuthenticationToken{}.New("locked", "locked"))
+			Expect(err).To(HaveOccurred())
+			_, err = manager.Authenticate(UsernamePasswordAuthenticationToken{}.New("expired", "expired"))
+			Expect(err).To(HaveOccurred())
+			_, err = manager.Authenticate(UsernamePasswordAuthenticationToken{}.New("credexpired", "credexpired"))
+			Expect(err).To(HaveOccurred())
+			_, err = manager.Authenticate(UsernamePasswordAuthenticationToken{}.New("disabled", "disabled"))
 			Expect(err).To(HaveOccurred())
 		})
 	})

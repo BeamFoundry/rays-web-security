@@ -4,12 +4,14 @@ import (
 	. "github.com/BeamFoundry/rays/pkg/core"
 	. "github.com/BeamFoundry/rays/pkg/lang"
 
+	. "github.com/BeamFoundry/rays-web-security/pkg/config"
 	. "github.com/BeamFoundry/rays-web-security/pkg/core"
 	"github.com/timandy/routine"
 )
 
 type DefaultSecurityContext struct {
 	authentication   Authentication
+	httpSecurity     *HttpSecurity
 	policyDebugValue string
 }
 

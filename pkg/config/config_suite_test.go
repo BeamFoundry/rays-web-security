@@ -84,6 +84,7 @@ var _ = Describe("HTTPSecurity", func() {
 		Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
 		httpSecurity := GetBeamDefaultInstance[*HttpSecurity]()
 		Expect(httpSecurity.Filters()).NotTo(BeEmpty())
+		Expect(httpSecurity.HasSessionAwareFilter()).To(BeTrue())
 		Expect(httpSecurity.RememberMeService()).NotTo(BeNil())
 	})
 })
@@ -126,6 +127,8 @@ var _ = Describe("AuthorizedHTTPRequest", func() {
 		for _, request := range httpSecurity.AuthorizedHTTPRequests() {
 			Expect(request.Matcher().String()).NotTo(BeEmpty())
 			Expect(request.Policy().String()).NotTo(BeEmpty())
+			Expect(request.Policy().DebugValue()).NotTo(BeEmpty())
+			Expect(request.DebugValue()).NotTo(BeEmpty())
 		}
 		Expect(httpSecurity.AuthorizedHTTPRequests()[0].Matcher().Match("GET", "/anonymous")).To(BeTrue())
 		Expect(httpSecurity.AuthorizedHTTPRequests()[0].Policy().Allow(anonymous)).To(BeTrue())
