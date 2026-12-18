@@ -1,6 +1,7 @@
 package chain
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -149,6 +150,18 @@ func (this *DefaultSecurityFilterChain) validateAndNormalizeHttpSecurity() Error
 		return nil
 	case 1:
 		prefix := this.prefixes[0]
+		keyOrder := func(k string) int {
+			if matchesPrefix(k, prefix) {
+				return 0
+			}
+			return 1
+		}
+		slices.SortFunc(keys, func(a, b string) int {
+			if diff := cmp.Compare(keyOrder(a), keyOrder(b)); diff != 0 {
+				return diff
+			}
+			return cmp.Compare(a, b)
+		})
 		normalized := make(map[string][]*HttpSecurity, len(this.httpSecurity))
 		for _, key := range keys {
 			securities := this.httpSecurity[key]
