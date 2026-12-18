@@ -824,6 +824,33 @@ var _ = Describe("SecurityFilterChain", func() {
 			primaryReq := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/shared")))
 			Expect(primaryApp.csrfSkip(primaryReq)).To(BeFalse())
 		})
+
+		It("returns 401 without panicking when authorization fails and no authentication filters are configured", func() {
+			denyOnly := (&HttpSecurityBuilder{}).
+				AnyRequest().DenyAll().
+				Build()
+			AddBeamFor(denyOnly)
+			Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+			chain := GetBeamDefaultInstance[SecurityFilterChain]()
+			app := NewMockSecurityAppHandler()
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
+
+			ex := Try(
+				func() {
+					handler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/restricted")))
+					RaiseErr(app.Execute(handler))
+				},
+				Catch(func(e SecurityFilterChainException) Error {
+					ex, ok := e.(*DefaultSecurityFilterChainException)
+					Expect(ok).To(BeTrue())
+					Expect(ex.Action()).To(Equal(DefaultSecurityFilterAction{}.New().ERROR.Name()))
+					Expect(ex.Status()).To(Equal(http.StatusUnauthorized))
+					return e
+				}),
+			)
+			Expect(ex).To(HaveOccurred())
+		})
 	})
 })
 
