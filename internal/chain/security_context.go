@@ -10,10 +10,11 @@ import (
 )
 
 type DefaultSecurityContext struct {
-	authentication   Authentication
-	httpSecurity     *HttpSecurity
-	httpSecurityPath string
-	policyDebugValue string
+	authentication     Authentication
+	httpSecurity       *HttpSecurity
+	httpSecurityServer string
+	httpSecurityPath   string
+	policyDebugValue   string
 }
 
 var _ SecurityContext = &DefaultSecurityContext{}
