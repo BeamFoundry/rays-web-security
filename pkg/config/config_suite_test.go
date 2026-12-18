@@ -149,6 +149,19 @@ var _ = Describe("AuthorizedHTTPRequest", func() {
 		Expect(httpSecurity.AuthorizedHTTPRequests()[6].Policy().Allow(privileged)).To(BeTrue())
 		Expect(httpSecurity.AuthorizedHTTPRequests()[7].Policy().Allow(anonymous)).To(BeFalse())
 		Expect(httpSecurity.AuthorizedHTTPRequests()[7].Policy().Allow(admin)).To(BeTrue())
+
+		authorities := []string{"ROLE_ADMIN"}
+		isolated := (&HttpSecurityBuilder{}).
+			AuthorizedHTTPRequests().
+			Paths("/isolated").HasAnyAuthority(authorities).
+			And().
+			Build()
+		authorities[0] = "ROLE_USER"
+		isolatedReq := isolated.AuthorizedHTTPRequests()[0]
+		Expect(isolatedReq.Policy().Allow(admin)).To(BeTrue())
+		Expect(isolatedReq.Policy().Allow(privileged)).To(BeFalse())
+		Expect(isolatedReq.Policy().String()).To(ContainSubstring("ROLE_ADMIN"))
+		Expect(isolatedReq.DebugValue()).To(ContainSubstring("ROLE_ADMIN"))
 	})
 })
 

@@ -30,10 +30,10 @@ type HttpPolicy struct {
 
 func (this HttpPolicy) newPolicy(policy Enum[HttpPolicyEnum], authorities []string) *HttpPolicy {
 	this.policy = policy
-	this.authorities = authorities
+	this.authorities = slices.Clone(authorities)
 	switch policy {
 	case httpPolicies.HAS_AUTHORITY, httpPolicies.HAS_ANY_AUTHORITY:
-		this.str = fmt.Sprintf("%s%s", policy, authorities)
+		this.str = fmt.Sprintf("%s%s", policy, this.authorities)
 	default:
 		this.str = policy.String()
 	}

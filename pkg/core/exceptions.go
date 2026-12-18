@@ -33,10 +33,7 @@ var (
 	defaultSecurityFilterActionRedirectName = DefaultSecurityFilterActions.REDIRECT.Name()
 	defaultSecurityFilterActionRenderName   = DefaultSecurityFilterActions.RENDER.Name()
 
-	nextSecurityFilterChainException = &DefaultSecurityFilterChainException{
-		DefaultError: NewError("Next", "You should process with the next filter"),
-		action:       DefaultSecurityFilterActions.NEXT,
-	}
+	nextSecurityFilterChainDefaultError = NewError("Next", "You should process with the next filter")
 )
 
 // SecurityFilterChainException is an interface implementing [github.com/BeamFoundry/rays/pkg/lang.Exception].
@@ -139,9 +136,12 @@ func (this DefaultSecurityFilterChainException) RenderView(view string, data map
 	return &this
 }
 
-// Next() returns the shared [DefaultSecurityFilterChainException] used to tell your framework to process with the next middleware.
+// Next() creates a new [DefaultSecurityFilterChainException] used to tell your framework to process with the next middleware.
 func (this DefaultSecurityFilterChainException) Next() *DefaultSecurityFilterChainException {
-	return nextSecurityFilterChainException
+	errCopy := *nextSecurityFilterChainDefaultError
+	this.DefaultError = &errCopy
+	this.action = DefaultSecurityFilterActions.NEXT
+	return &this
 }
 
 // ReportedError() returns the configured [Error].
