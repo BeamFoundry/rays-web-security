@@ -2,6 +2,7 @@ package chain_test
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/url"
 
@@ -836,20 +837,13 @@ var _ = Describe("SecurityFilterChain", func() {
 			app := NewMockSecurityAppHandler()
 			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
-			ex := Try(
-				func() {
-					handler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/restricted")))
-					RaiseErr(app.Execute(handler))
-				},
-				Catch(func(e SecurityFilterChainException) Error {
-					ex, ok := e.(*DefaultSecurityFilterChainException)
-					Expect(ok).To(BeTrue())
-					Expect(ex.Action()).To(Equal(DefaultSecurityFilterAction{}.New().ERROR.Name()))
-					Expect(ex.Status()).To(Equal(http.StatusUnauthorized))
-					return e
-				}),
-			)
-			Expect(ex).To(HaveOccurred())
+			handler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/restricted")))
+			err := app.Execute(handler)
+			Expect(err).To(HaveOccurred())
+			ex, ok := errors.AsType[*DefaultSecurityFilterChainException](err)
+			Expect(ok).To(BeTrue())
+			Expect(ex.Action()).To(Equal(DefaultSecurityFilterAction{}.New().ERROR.Name()))
+			Expect(ex.Status()).To(Equal(http.StatusUnauthorized))
 		})
 	})
 })

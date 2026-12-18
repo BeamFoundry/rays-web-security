@@ -32,11 +32,13 @@ validate: fix test
 benchmark:
 	@bash -o pipefail -c ' \
 		test -n "$$BENCH_OUT" || { echo "BENCH_OUT must not be empty" >&2; exit 1; }; \
+		test ! -d "$$BENCH_OUT" || { echo "BENCH_OUT must not be a directory" >&2; exit 1; }; \
 		tmp=$$(mktemp "$$BENCH_OUT.tmp.XXXXXX") || exit 1; \
 		cleanup() { rm -f -- "$$tmp"; }; \
 		trap cleanup EXIT; \
 		go test -run="^$$" -bench=. -benchmem -benchtime="$$BENCH_TIME" ./pkg/testing | tee -- "$$tmp" || exit 1; \
 		chmod "$$(printf "%04o" $$((0666 & ~8#$$(umask))))" -- "$$tmp" || exit 1; \
+		test ! -d "$$BENCH_OUT" || { echo "BENCH_OUT must not be a directory" >&2; exit 1; }; \
 		mv -f -- "$$tmp" "$$BENCH_OUT" \
 	'
 
