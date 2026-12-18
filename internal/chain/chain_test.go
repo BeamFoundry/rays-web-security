@@ -49,6 +49,51 @@ func (h *sessionPreservingHandler) SessionRefresh() {
 	// Real session implementations regenerate the session ID while preserving session data.
 }
 
+type customSecurityContext struct {
+	auth  Authentication
+	debug string
+}
+
+var _ SecurityContext = &customSecurityContext{}
+
+func (c *customSecurityContext) GetAuthentication() Authentication     { return c.auth }
+func (c *customSecurityContext) SetAuthentication(auth Authentication) { c.auth = auth }
+func (c *customSecurityContext) SetHTTPPolicyDebugValue(debug string)  { c.debug = debug }
+func (c *customSecurityContext) GetHTTPPolicyDebugValue() string       { return c.debug }
+
+type contextReplacingFilter struct {
+	holder SecurityContextHolder
+	auth   Authentication
+}
+
+var _ SecurityFilter = &contextReplacingFilter{}
+
+func (f *contextReplacingFilter) Authenticate(_ SecurityHandler) SecurityFilterChainException {
+	f.holder.SetContext(&customSecurityContext{auth: f.auth})
+	return DefaultSecurityFilterChainException{}.Next()
+}
+
+func (f *contextReplacingFilter) AuthenticationRequired(_ SecurityHandler) SecurityFilterChainException {
+	return DefaultSecurityFilterChainException{}.ReportError(NewError("HttpException", "Unauthorized"), 401)
+}
+
+type pathRewritingFilter struct {
+	targetURL *url.URL
+}
+
+var _ SecurityFilter = &pathRewritingFilter{}
+
+func (f *pathRewritingFilter) Authenticate(handler SecurityHandler) SecurityFilterChainException {
+	if mockHandler, ok := handler.(*MockSecurityHandler); ok {
+		mockHandler.SetURL(f.targetURL)
+	}
+	return DefaultSecurityFilterChainException{}.Next()
+}
+
+func (f *pathRewritingFilter) AuthenticationRequired(_ SecurityHandler) SecurityFilterChainException {
+	return DefaultSecurityFilterChainException{}.ReportError(NewError("HttpException", "Unauthorized"), 401)
+}
+
 func executeWithHandler(app *MockSecurityAppHandler, handler SecurityHandler) error {
 	for _, mw := range *app.Middlewares {
 		if err := mw(handler); err != nil {
@@ -689,6 +734,65 @@ var _ = Describe("SecurityFilterChain", func() {
 			defaultHandler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/other")))
 			defaultHandler.SetHeader("Authorization", auth)
 			Expect(app.Execute(defaultHandler)).NotTo(HaveOccurred())
+		})
+	})
+
+	Context("With custom SecurityContext replacement and path rewrites", func() {
+		It("supports a custom SecurityFilter replacing SecurityContext via SetContext", func() {
+			adminAuth := UsernamePasswordAuthenticationToken{}.NewAuthenticated(
+				"admin",
+				"",
+				[]GrantedAuthority{Authority("ROLE_ADMIN")},
+			)
+			customFilter := &contextReplacingFilter{auth: adminAuth}
+			//nolint:staticcheck // Testing direct custom SecurityFilter injection into HttpSecurity
+			httpSecWithCustom := (&HttpSecurityBuilder{}).
+				AddCustomFilter(customFilter).
+				AuthorizedHTTPRequests().
+				Paths("/admin/**").HasRole("ADMIN").
+				And().
+				AnyRequest().DenyAll().
+				Build()
+			AddBeamFor(httpSecWithCustom)
+			Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+			holder := GetBeamDefaultInstance[SecurityContextHolder]()
+			customFilter.holder = holder
+
+			chain := GetBeamDefaultInstance[SecurityFilterChain]()
+			app := NewMockSecurityAppHandler()
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
+
+			handler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/admin/panel")))
+			Expect(app.Execute(handler)).NotTo(HaveOccurred())
+			Expect(holder.GetContext().GetHTTPPolicyDebugValue()).NotTo(BeEmpty())
+			_, isCustom := holder.GetContext().(*customSecurityContext)
+			Expect(isCustom).To(BeTrue())
+		})
+
+		It("re-selects HttpSecurity when a filter rewrites the request path", func() {
+			rewrittenURL := ValErr(url.Parse("http://www.example.com/admin/secret"))
+			//nolint:staticcheck // Testing direct custom SecurityFilter injection into HttpSecurity
+			publicChain := (&HttpSecurityBuilder{}).
+				Match("/public/**").
+				AddCustomFilter(&pathRewritingFilter{targetURL: rewrittenURL}).
+				AnyRequest().PermitAll().
+				Build()
+			adminChain := (&HttpSecurityBuilder{}).
+				Match("/admin/**").
+				AnyRequest().HasRole("ADMIN").
+				Basic().
+				Build()
+			AddBeamFor(publicChain)
+			AddBeamFor(adminChain)
+			Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+			chain := GetBeamDefaultInstance[SecurityFilterChain]()
+			app := NewMockSecurityAppHandler()
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
+
+			handler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/public/redirect")))
+			Expect(app.Execute(handler)).To(HaveOccurred())
 		})
 	})
 })

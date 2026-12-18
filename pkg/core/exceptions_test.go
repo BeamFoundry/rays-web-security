@@ -3,6 +3,7 @@ package core_test
 import (
 	"net/http"
 	"net/url"
+	"reflect"
 
 	. "github.com/BeamFoundry/rays/pkg/lang"
 	. "github.com/BeamFoundry/rays/pkg/testing"
@@ -58,5 +59,13 @@ var _ = Describe("SecurityFilterChainError", func() {
 		Expect(err).To(HaveOccurred())
 		Expect(err.Action()).To(Equal(DefaultSecurityFilterAction{}.New().NEXT.Name()))
 		Expect(err.Handle(handler)).NotTo(HaveOccurred())
+
+		second := DefaultSecurityFilterChainException{}.Next()
+		Expect(err).NotTo(BeIdenticalTo(second))
+		Expect(err.DefaultError).NotTo(BeIdenticalTo(second.DefaultError))
+		Expect(reflect.DeepEqual(err.DefaultError, second.DefaultError)).To(BeTrue())
+
+		err.AddAttribute("request", "first")
+		Expect(reflect.DeepEqual(err.DefaultError, second.DefaultError)).To(BeFalse())
 	})
 })
