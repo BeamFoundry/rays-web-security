@@ -1,10 +1,6 @@
 package manager
 
 import (
-	"reflect"
-
-	. "github.com/BeamFoundry/rays/pkg/lang"
-
 	. "github.com/BeamFoundry/rays-web-security/pkg/auth"
 	. "github.com/BeamFoundry/rays-web-security/pkg/core"
 )
@@ -26,7 +22,8 @@ func (this PreAuthenticatedAuthenticationProvider) New(service AuthenticationUse
 
 // Supports() implements [AuthenticationProvider.Supports].
 func (this *PreAuthenticatedAuthenticationProvider) Supports(authentication Authentication) bool {
-	return reflect.TypeOf(authentication) == reflect.TypeFor[*PreAuthenticatedAuthenticationToken]()
+	_, ok := authentication.(*PreAuthenticatedAuthenticationToken)
+	return ok
 }
 
 // Authenticate() implements [AuthenticationProvider.Authenticate].
@@ -36,7 +33,7 @@ func (this *PreAuthenticatedAuthenticationProvider) Authenticate(authentication 
 		return nil, BadCredentialsException{}.New("PreAuthenticatedAuthenticationProvider: No pre-authenticated principal found", authentication)
 	}
 
-	if !reflect.ValueOf(this.service).IsValid() {
+	if this.service == nil {
 		return nil, InternalAuthenticationException{}.New("AuthenticationUserDetailsService is not available", authentication)
 	}
 
@@ -48,19 +45,15 @@ func (this *PreAuthenticatedAuthenticationProvider) Authenticate(authentication 
 		return nil, BadCredentialsException{}.New("PreAuthenticatedAuthenticationProvider: UserDetails is nil", authentication)
 	}
 
-	err := Try(
-		func() {
-			_ = user.IsExpired() && RaiseErr(AccountExpiredException{}.New("UserDetailsService: User is expired", authentication))
-			_ = user.IsCredentialExpired() && RaiseErr(CredentialsExpiredException{}.New("UserDetailsService: User credentials have expired", authentication))
-			_ = user.IsLocked() && RaiseErr(LockedException{}.New("UserDetailsService: User is locked", authentication))
-			_ = user.IsDisabled() && RaiseErr(DisabledException{}.New("UserDetailsService: User is disabled", authentication))
-		},
-		Catch(func(e AuthenticationException) Error {
-			return e
-		}),
-	)
-	if exception, ok := err.(AuthenticationException); ok {
-		return nil, exception
+	switch {
+	case user.IsExpired():
+		return nil, AccountExpiredException{}.New("UserDetailsService: User is expired", authentication)
+	case user.IsCredentialExpired():
+		return nil, CredentialsExpiredException{}.New("UserDetailsService: User credentials have expired", authentication)
+	case user.IsLocked():
+		return nil, LockedException{}.New("UserDetailsService: User is locked", authentication)
+	case user.IsDisabled():
+		return nil, DisabledException{}.New("UserDetailsService: User is disabled", authentication)
 	}
 
 	authorities := user.GetAuthorities()
