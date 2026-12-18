@@ -369,6 +369,34 @@ func (c *testConflictingFallbackPrimaryConfig) FiberPrimaryFallback(
 		Build()
 }
 
+type testOverlappingMatchersConfig struct {
+	Configuration
+}
+
+func (c *testOverlappingMatchersConfig) BareApiMatcher(
+	_ struct {
+		Server `Name:"api"`
+	},
+) *HttpSecurity {
+	return (&HttpSecurityBuilder{}).
+		Match("/shared/**").
+		AnyRequest().PermitAll().
+		Basic().
+		Build()
+}
+
+func (c *testOverlappingMatchersConfig) FiberApiMatcher(
+	_ struct {
+		TestFiberServer `Name:"api"`
+	},
+) *HttpSecurity {
+	return (&HttpSecurityBuilder{}).
+		Match("/shared/**").
+		AnyRequest().HasRole("ADMIN").
+		Basic().
+		Build()
+}
+
 func expectHasHttpSecurity(chain SecurityFilterChain, serverName string, expected bool) {
 	GinkgoHelper()
 	has, err := chain.HasHttpSecurity(serverName)
@@ -529,6 +557,23 @@ var _ = Describe("SecurityFilterChain Multi-Engine Support", func() {
 			Expect(executePath(app, "http://www.example.com/protected/home", "")).To(HaveOccurred())
 			Expect(executePath(app, "http://www.example.com/protected/home", basicAuthHeader("user", "user"))).NotTo(HaveOccurred())
 			Expect(executePath(app, "http://www.example.com/public", "")).NotTo(HaveOccurred())
+		})
+
+		It("prioritizes qualified framework policies over legacy bare aliases when matchers overlap", func() {
+			AddBeamFor(&testSecurityEngine{prefix: "rays.fiber"})
+			AddBeamFor(&testOverlappingMatchersConfig{})
+			Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+			chain := GetBeamDefaultInstance[SecurityFilterChain]()
+			expectHasHttpSecurity(chain, "rays.fiber.api", true)
+
+			app := NewMockSecurityAppHandler()
+			Expect(chain.Initialize("rays.fiber.api", app)).NotTo(HaveOccurred())
+
+			// Qualified FiberServer policy (HasRole ADMIN) must win over bare Server policy (PermitAll)
+			Expect(executePath(app, "http://www.example.com/shared/resource", "")).To(HaveOccurred())
+			Expect(executePath(app, "http://www.example.com/shared/resource", basicAuthHeader("user", "user"))).To(HaveOccurred())
+			Expect(executePath(app, "http://www.example.com/shared/resource", basicAuthHeader("admin", "admin"))).NotTo(HaveOccurred())
 		})
 
 		It("rejects conflicting matcherless fallback policies when bare api and FiberServer api merge", func() {
