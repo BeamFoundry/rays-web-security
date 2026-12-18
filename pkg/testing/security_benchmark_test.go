@@ -123,7 +123,7 @@ func setupBenchSecurityApp(b *testing.B, routes ...string) (*MockSecurityAppHand
 	RegisterTestingT(b)
 
 	GetContainer().Reset()
-	if err := GetContainer().LoadConfigAt(map[string]any{"level": "ERROR"}, "rays.logging"); err != nil {
+	if err := GetContainer().LoadConfigAt(map[string]any{"level": "FATAL"}, "rays.logging"); err != nil {
 		b.Fatalf("failed to configure logging: %v", err)
 	}
 	if _, err := GetContainer().AddBeamFor(&benchUserDetailsConfig{}); err != nil {
