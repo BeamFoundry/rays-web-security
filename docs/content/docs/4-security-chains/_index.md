@@ -116,6 +116,19 @@ func (this *MultiChainSecurityConfig) WebSecurity() *HttpSecurity {
 
 ```
 
+## Multi-Server & Multi-Framework Security
+
+When an application exposes multiple HTTP servers or combines multiple web frameworks (for example, `rays-fiber` and `rays-echo` in the same Rays container), web framework connectors declare their server namespace by implementing `SecurityEngine` (`ServerPrefix() string`, such as `"rays.fiber"` or `"rays.echo"`) and providing a derived `Server` attribute (via `rays`'s `DerivedBeamAttributeEvaluator`, such as `FiberServer` or `EchoServer`).
+
+*   **Single web framework registered:**
+    *   An unannotated `*HttpSecurity` Beam (default `"primary"`) is automatically bound to the sole registered engine's primary server (e.g., `"rays.fiber.primary"`), and can be mixed with path-matched `*HttpSecurity` Beams annotated with the framework's derived attribute (conflicting matcherless fallback policies on the same server are rejected).
+    *   A legacy bare `Server` attribute (e.g., ``Server `Name:"api"` ``) logs a warning and is merged into `"<prefix>.api"`.
+    *   An unknown dotted prefix, whitespace-only name, or empty suffix (e.g., `"rays.echo.primary"` or `"rays.fiber."`) logs `InvalidSecurityServer` during `PostConstruct()` and aborts `Container.Initialize()` with `InitializationError`.
+*   **Multiple web frameworks registered:**
+    *   Validation checks the resulting `Server` attribute's qualified name rather than the Go attribute type: every `*HttpSecurity` Beam must resolve to a name using a registered engine prefix (`<prefix>.<name>`). Using a framework-specific derived `Server` attribute (e.g., `FiberServer` or `EchoServer`) is recommended, though a plain `Server` attribute with a matching prefixed name also satisfies the check.
+    *   Unannotated `"primary"` or bare `Server` bindings log `AmbiguousSecurityServer` and unknown prefixes log `InvalidSecurityServer` during `PostConstruct()`, causing `Container.Initialize()` to abort with `InitializationError`.
+*   **Framework integration:** Connectors can query `SecurityFilterChain.HasHttpSecurity(serverName)` (returning `(bool, Error)`) and call `SecurityFilterChain.Initialize(serverName, app)` using their prefixed server name (e.g., `"rays.fiber.primary"`), propagating any returned `Error`.
+
 # Stateless vs. Stateful Sessions
 
 By default, Rays Web Security assumes you are building a stateful web application (using session cookies). If you are building a modern API (e.g., React, Vue, Mobile App) that uses stateless tokens, you must tell the framework to operate in a stateless manner.

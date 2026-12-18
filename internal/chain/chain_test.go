@@ -141,7 +141,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[SecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 			u := ValErr(url.Parse("http://www.example.com/index.html"))
 			handler := NewMockSecurityHandler(HttpMethods.GET, u)
 			Expect(app.Execute(handler)).NotTo(HaveOccurred())
@@ -161,7 +161,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[SecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 			u := ValErr(url.Parse("http://www.example.com/index.html"))
 			handler := NewMockSecurityHandler(HttpMethods.GET, u)
 			Expect(app.Execute(handler)).NotTo(HaveOccurred())
@@ -177,7 +177,7 @@ var _ = Describe("SecurityFilterChain", func() {
 				Expect(holder.GetContext().GetHTTPPolicyDebugValue()).NotTo(BeEmpty())
 				return nil
 			})
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 			u := ValErr(url.Parse("http://www.example.com/index.html"))
 			handler := NewMockSecurityHandler(HttpMethods.GET, u)
 			Expect(app.Execute(handler)).NotTo(HaveOccurred())
@@ -201,7 +201,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 			u := ValErr(url.Parse("http://www.example.com/login"))
 			err := Try(
 				func() {
@@ -220,7 +220,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 			ex := Try(
 				func() {
@@ -286,7 +286,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 			handler := NewMockSecurityHandler(HttpMethods.POST, ValErr(url.Parse("http://www.example.com/login")))
 			handler.SetFormValue("remember-me", "true")
@@ -344,7 +344,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 			handler := NewMockSecurityHandler(HttpMethods.GET, ValErr(url.Parse("http://www.example.com/admin?tab=users&page=2")))
 			ex := Try(
@@ -367,7 +367,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 			mockHandler := NewMockSecurityHandler(HttpMethods.POST, ValErr(url.Parse("http://www.example.com/login")))
 			mockHandler.SetFormValue("username", "admin")
@@ -424,7 +424,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 			base64encode := func(src string) string {
 				return base64.StdEncoding.EncodeToString([]byte(src))
@@ -523,7 +523,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 			base64encode := func(src string) string {
 				return base64.StdEncoding.EncodeToString([]byte(src))
@@ -543,7 +543,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 			base64encode := func(src string) string {
 				return base64.StdEncoding.EncodeToString([]byte(src))
@@ -580,7 +580,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 
 			rememberMe := GetBeamDefaultInstance[RememberMeService]()
 			userDetailsService := GetBeamDefaultInstance[UserDetailsService]()
@@ -629,7 +629,7 @@ var _ = Describe("SecurityFilterChain", func() {
 				"fields.login.password": "Password",
 			}
 			for k, v := range translations {
-				bundle.AddTranslation(k, v)
+				Expect(bundle.AddTranslation(k, v)).NotTo(HaveOccurred())
 			}
 			AddBeamFor(localeContextHolder)
 			AddBeamFor(messageSource)
@@ -640,7 +640,7 @@ var _ = Describe("SecurityFilterChain", func() {
 			chain := GetBeamDefaultInstance[*DefaultSecurityFilterChain]()
 			Expect(chain).NotTo(BeNil())
 			app := NewMockSecurityAppHandler()
-			chain.Initialize("primary", app)
+			Expect(chain.Initialize("primary", app)).NotTo(HaveOccurred())
 			ex := Try(
 				func() {
 					handler := NewMockSecurityHandler(HttpMethods.POST, ValErr(url.Parse("http://www.example.com/login")))
