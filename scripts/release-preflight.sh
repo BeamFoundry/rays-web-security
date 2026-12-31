@@ -79,9 +79,9 @@ fi
 
 step "Verifying Git state for ${MODE} (expected branch: ${EXPECTED_BRANCH})"
 
-CURRENT_BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-if [[ "$CURRENT_BRANCH" != "$EXPECTED_BRANCH" ]]; then
-	fail "Must be on branch '${EXPECTED_BRANCH}' for 'make ${MODE}' (current: '${CURRENT_BRANCH:-DETACHED}')."
+CURRENT_REF="$(git symbolic-ref --quiet HEAD 2>/dev/null || true)"
+if [[ "$CURRENT_REF" != "refs/heads/${EXPECTED_BRANCH}" ]]; then
+	fail "Must be on branch 'refs/heads/${EXPECTED_BRANCH}' for 'make ${MODE}' (current: '${CURRENT_REF:-DETACHED}')."
 fi
 
 require_clean_worktree "Working tree is not clean. Commit or stash changes before running 'make ${MODE}'."

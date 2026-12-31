@@ -370,9 +370,9 @@ fi
 
 # 9. Verify linear ancestry and audit resulting tree against origin/next.
 step "Verifying linear history and auditing tree against ${NEXT_REF} (${NEXT_START_SHA:0:7})"
-PREPARED_BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-if [[ "$PREPARED_BRANCH" != "$RELEASE_BRANCH" ]]; then
-	fail "Expected HEAD to be on '${RELEASE_BRANCH}' after rebase (current: '${PREPARED_BRANCH:-DETACHED}')."
+PREPARED_REF="$(git symbolic-ref --quiet HEAD 2>/dev/null || true)"
+if [[ "$PREPARED_REF" != "refs/heads/${RELEASE_BRANCH}" ]]; then
+	fail "Expected HEAD to be on 'refs/heads/${RELEASE_BRANCH}' after rebase (current: '${PREPARED_REF:-DETACHED}')."
 fi
 PREPARED_SHA="$(git rev-parse HEAD)"
 
@@ -461,9 +461,9 @@ fi
 
 # 11. Re-verify Git state and remote tips have not drifted while preparing the branch.
 step "Re-verifying Git state and remote refs"
-FINAL_BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-if [[ "$FINAL_BRANCH" != "$RELEASE_BRANCH" ]]; then
-	fail "HEAD branch changed during 'make prepare-release' (expected '${RELEASE_BRANCH}', now '${FINAL_BRANCH:-DETACHED}')."
+FINAL_REF="$(git symbolic-ref --quiet HEAD 2>/dev/null || true)"
+if [[ "$FINAL_REF" != "refs/heads/${RELEASE_BRANCH}" ]]; then
+	fail "HEAD branch changed during 'make prepare-release' (expected 'refs/heads/${RELEASE_BRANCH}', now '${FINAL_REF:-DETACHED}')."
 fi
 FINAL_SHA="$(git rev-parse HEAD)"
 if [[ "$FINAL_SHA" != "$PREPARED_SHA" ]]; then

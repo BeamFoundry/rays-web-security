@@ -174,7 +174,7 @@ Key builder semantics and invariants:
   5. `basicAuthFilter` (`BasicAuthFilter`)
   6. `formLoginFilter` (`FormLoginFilter`)
   - Duplicates are skipped; `HasSessionAwareFilter()` is precomputed during `PostConstruct()` by checking whether any active filter implements `SessionAwareFilter`.
-- **Custom Prototype `SecurityFilter` extension pattern:** Use `AddCustomSecurityFilter("myFilter", myConfig)` (or `With(fn)` returning an `HttpSecurityBuilderOption` with `And() *HttpSecurityBuilder`). Your custom filter should embed `Component` and `Prototype`, implement `SecurityFilter` (and optionally `SecurityEndpointRegistration` and/or `SessionAwareFilter`), and implement `BeamPostConstructWithContext`:
+- **Custom Prototype `SecurityFilter` extension pattern:** Use `AddCustomSecurityFilter("myFilter", myConfig)` (or `With(fn)` returning an `HttpSecurityBuilderOption` with `And() *HttpSecurityBuilder`). Your custom filter should embed `Component` and `Prototype`, implement `SecurityFilter` (and optionally `SecurityEndpointRegistration` and/or `SessionAwareFilter`), and implement `BeamPrototypeWithContext`:
   ```go
   func (this *MyFilter) WithContext(ctx context.Context) Error {
       if parent := ctx.Value(PrototypeContextParentInstance); parent != nil {
@@ -265,7 +265,7 @@ Web framework connectors (`rays-fiber`, `rays-echo`, etc.) declare a `SecurityEn
 - `TokenBasedRememberMeService` issues `HttpOnly`, `SameSite=Strict` cookies encoding Base64(`username:expiresMilli:SHA256:sha256(username:expires:password:key)`), defaulting to parameter/cookie name `"remember-me"`, `validity = 1209600` (14 days), and `cookieSecure = false`.
 - Register the `RememberMeService` as a Rays Beam before passing it into `HttpSecurityBuilder.RememberMe(...)`.
 - On `LoginSuccess`, if the form parameter is absent, any existing remember-me cookie is cleared; on `Logout`, the cookie is expired.
-- **Implementation note:** `TokenBasedRememberMeService.New(key, uds)` currently assigns `this.key = "remember-me"` after `this.key = key` — be aware of this existing behavior when writing tests or modifying `pkg/rememberme`.
+- **Security warning (tracked in [#31](https://github.com/BeamFoundry/rays-web-security/issues/31)):** `TokenBasedRememberMeService.New(key, uds)` currently overwrites `this.key` with the hardcoded constant `"remember-me"`, ignoring the caller-supplied secret key. Because token signatures then depend only on username, expiry, stored password hash, and `"remember-me"`, anyone who obtains a stored password hash can forge a valid Remember-Me cookie (CWE-321). Do not rely on `key` for secrecy until [#31](https://github.com/BeamFoundry/rays-web-security/issues/31) is resolved.
 
 ### 3.8 TLS, mTLS, CRL & OCSP (`pkg/certs`)
 
@@ -399,9 +399,13 @@ Backed by `scripts/prepare-release.sh` (sharing helpers in `scripts/release-lib.
 ### Dual-Branch & Release Workflow (`main` / `next`)
 
 - **Conventional Commits** (`feat:`, `fix:`, `perf:`, `chore:`, `feat!:`, etc.) drive automated versioning via `release-please` (`.github/workflows/release.yml`).
-- **`main`** holds stable releases (`vX.Y.Z`, tracked in `.release-please-manifest.json`), Dependabot updates, hotfixes, and automatic Hugo docs deployment (`.github/workflows/hugo.yml`).
-- **`next`** holds pre-releases (`vX.Y.Z-rc.N`, tracked in `.release-please-next-manifest.json`, `skip-changelog: true`), active development, and breaking changes.
-- **Syncing `main` -> `next`:** Always cherry-pick hotfixes and Dependabot commits from `main` onto `next` using `git cherry-pick -x <sha>` (never rebase `next` across published RC tags) so `make prerelease` recognizes them.
+- **`main`** holds stable releases (`vX.Y.Z`, tracked in `.release-please-manifest.json`), Dependabot dependency updates, hotfixes, and automatic Hugo docs deployment (`.github/workflows/hugo.yml`).
+- **`next`** holds pre-releases (`vX.Y.Z-rc.N`, tracked in `.release-please-next-manifest.json`, `skip-changelog: true`), active feature development, breaking changes, and `rays` prerelease/release upgrades.
+- **Syncing `main` -> `next`:** Always cherry-pick hotfixes and Dependabot commits from `main` onto `next` using `git cherry-pick -x <sha>` (never rebase `next` across published RC tags). Keep the `(cherry picked from commit ...)` trailer — including with `git commit --allow-empty` if `next` already carries the newer version — so `make prerelease` and `make prepare-release` recognize the commit as synced even after `go.mod`/`go.sum` conflict resolution.
+- **Dependency update discipline (`go.mod` / `go.sum`):** Because Dependabot targets `main`, avoid bumping shared third-party dependencies directly on `next` or feature branches. Before upgrading `github.com/BeamFoundry/rays` on `next`:
+  1. Sync any pending Dependabot commits from `origin/main` onto `next` via `git cherry-pick -x`.
+  2. If the target `rays` release requires newer shared dependencies via Go MVS (for example `ginkgo/v2` or `gomega`), bump those shared dependencies on `main` first (`GOWORK=off go get ... && GOWORK=off go mod tidy`), push `main`, and `git cherry-pick -x` that commit onto `next`.
+  3. Upgrade only `github.com/BeamFoundry/rays` on your `next` branch so the diff in `go.mod`/`go.sum` stays isolated to `rays` and avoids future merge/cherry-pick conflicts with Dependabot.
 - **Promoting `next` -> `main`:** Run `make prepare-release` (optionally with `RUN_CHECKS=1`), review the linear promotion branch, fast-forward local `main` (`git checkout main && git merge --ff-only <branch> && git push origin main`), run `make release` before merging the `release-please` PR on GitHub, and delete the temporary promotion branch.
 - **Documentation:** Update `docs/content/docs/` (and `README.md` where applicable) when changing public APIs or security behavior. Do not commit generated `docs/public/` output.
 
