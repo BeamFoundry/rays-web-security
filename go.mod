@@ -7,7 +7,7 @@ require (
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/onsi/ginkgo/v2 v2.40.4
-	github.com/onsi/gomega v1.47.2
+	github.com/onsi/gomega v1.47.6
 	github.com/timandy/routine v1.1.6
 	golang.org/x/crypto v0.62.0
 )
