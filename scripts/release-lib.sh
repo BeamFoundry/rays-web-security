@@ -307,7 +307,7 @@ discover_gomod_files() {
 	local sha="$1"
 	local tree_list="$TMP_DIR/tree.nul"
 	local path
-	git ls-tree -r -z --name-only "$sha" > "$tree_list" || {
+	git ls-tree -r -z --full-tree --name-only "$sha" > "$tree_list" || {
 		echo "ERROR: Could not list tracked files at '${sha:0:7}'." >&2
 		return 1
 	}
