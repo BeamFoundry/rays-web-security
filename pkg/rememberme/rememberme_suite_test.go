@@ -103,6 +103,7 @@ var _ = Describe("TokenBasedRememberMeService", func() {
 		Expect(chain).NotTo(BeNil())
 		app = NewMockSecurityAppHandler()
 		remember = GetBeamDefaultInstance[*TokenBasedRememberMeService]()
+		Expect(remember.Key()).To(Equal("secret"))
 		Expect(remember.Parameter()).NotTo(BeEmpty())
 		/*
 			Expect(remember.CookieDomain()).To(BeEmpty())
@@ -309,6 +310,26 @@ var _ = Describe("TokenBasedRememberMeService", func() {
 			buffer.WriteRune(':')
 			password := userDetailsService.LoadUserByUsername("admin").GetPassword()
 			hash := sha256.Sum256(fmt.Appendf(nil, "%s:%s:%s:%s", "admin", "admin", password, remember.Key()))
+			fmt.Fprintf(&buffer, "%x", hash[:])
+
+			cookie.Value = base64encode(buffer.String())
+			ex := Try(
+				func() {
+					RaiseErr(app.Execute(handler))
+				},
+			)
+			Expect(ex).To(HaveOccurred())
+		})
+		It("will fail on cookie forged with the hardcoded remember-me key", func() {
+			userDetailsService := GetBeamDefaultInstance[UserDetailsService]()
+			handler.SessionReset()
+			var buffer bytes.Buffer
+			expires := time.Now().Add(time.Second * time.Duration(remember.Validity()))
+			expiresMilli := strconv.FormatInt(expires.UnixMilli(), 10)
+			fmt.Fprintf(&buffer, "%s:%s:SHA256", "admin", expiresMilli)
+			buffer.WriteRune(':')
+			password := userDetailsService.LoadUserByUsername("admin").GetPassword()
+			hash := sha256.Sum256(fmt.Appendf(nil, "%s:%s:%s:%s", "admin", expiresMilli, password, "remember-me"))
 			fmt.Fprintf(&buffer, "%x", hash[:])
 
 			cookie.Value = base64encode(buffer.String())
