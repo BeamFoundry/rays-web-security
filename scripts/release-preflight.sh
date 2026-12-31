@@ -79,6 +79,8 @@ fi
 
 step "Verifying Git state for ${MODE} (expected branch: ${EXPECTED_BRANCH})"
 
+REPO_ROOT="$(git rev-parse --show-toplevel)" || fail "Could not determine repository root directory."
+
 CURRENT_REF="$(git symbolic-ref --quiet HEAD 2>/dev/null || true)"
 if [[ "$CURRENT_REF" != "refs/heads/${EXPECTED_BRANCH}" ]]; then
 	fail "Must be on branch 'refs/heads/${EXPECTED_BRANCH}' for 'make ${MODE}' (current: '${CURRENT_REF:-DETACHED}')."
@@ -179,22 +181,22 @@ fi
 
 # 4. Run quality, cross-OS/no-CGO build, and vulnerability gates.
 step "Running read-only quality gates (make check)"
-"$MAKE_BIN" --no-print-directory check
+"$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory check
 
 step "Running cross-OS, no-CGO, and benchmark compile checks (make build-check)"
-"$MAKE_BIN" --no-print-directory build-check
+"$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory build-check
 
 if [[ "$SKIP_VULNCHECK" == "1" ]]; then
 	step "Skipping vulnerability scan (SKIP_VULNCHECK=1)"
 	warn "govulncheck was skipped via SKIP_VULNCHECK=1."
 else
 	step "Running vulnerability scan (make vulncheck)"
-	"$MAKE_BIN" --no-print-directory vulncheck
+	"$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory vulncheck
 fi
 
 # 5. Informative release summary (non-blocking).
 step "Checking for available direct go.mod updates (informative)"
-if outdated="$("$MAKE_BIN" --no-print-directory deps-outdated)"; then
+if outdated="$("$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory deps-outdated)"; then
 	if [[ -n "$outdated" ]]; then
 		echo "$outdated" | sed 's/^/  /'
 		if [[ "$MODE" == "prerelease" ]]; then
