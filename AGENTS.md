@@ -265,7 +265,6 @@ Web framework connectors (`rays-fiber`, `rays-echo`, etc.) declare a `SecurityEn
 - `TokenBasedRememberMeService` issues `HttpOnly`, `SameSite=Strict` cookies encoding Base64(`username:expiresMilli:SHA256:sha256(username:expires:password:key)`), defaulting to parameter/cookie name `"remember-me"`, `validity = 1209600` (14 days), and `cookieSecure = false`.
 - Register the `RememberMeService` as a Rays Beam before passing it into `HttpSecurityBuilder.RememberMe(...)`.
 - On `LoginSuccess`, if the form parameter is absent, any existing remember-me cookie is cleared; on `Logout`, the cookie is expired.
-- **Security warning (tracked in [#31](https://github.com/BeamFoundry/rays-web-security/issues/31)):** `TokenBasedRememberMeService.New(key, uds)` currently overwrites `this.key` with the hardcoded constant `"remember-me"`, ignoring the caller-supplied secret key. Because token signatures then depend only on username, expiry, stored password hash, and `"remember-me"`, anyone who obtains a stored password hash can forge a valid Remember-Me cookie (CWE-321). Do not rely on `key` for secrecy until [#31](https://github.com/BeamFoundry/rays-web-security/issues/31) is resolved.
 
 ### 3.8 TLS, mTLS, CRL & OCSP (`pkg/certs`)
 
