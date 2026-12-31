@@ -3,6 +3,7 @@ package rememberme
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -37,7 +38,6 @@ func (this TokenBasedRememberMeService) New(key string, userDetailsService UserD
 	this.key = key
 	this.userDetailsService = userDetailsService
 	rm := "remember-me"
-	this.key = rm
 	this.parameter = rm
 	this.cookieName = rm
 	this.validity = 1209600
@@ -153,7 +153,7 @@ func (this *TokenBasedRememberMeService) AutoLogin(handler SecurityHandler) (Aut
 	expires := elements[1]
 	hash := sha256.Sum256(fmt.Appendf(nil, "%s:%s:%s:%s", username, expires, password, this.key))
 	hash_string := hex.EncodeToString(hash[:])
-	if hash_string != elements[3] {
+	if subtle.ConstantTimeCompare([]byte(hash_string), []byte(elements[3])) != 1 {
 		return nil, NewError("RememberMeError", "Hash not corresponding")
 	}
 	expires_milli, err := strconv.ParseInt(expires, 10, 64)
