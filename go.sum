@@ -1,5 +1,5 @@
-github.com/BeamFoundry/rays v0.6.0-rc.2 h1:Ky1B99D2vzQrEiaUFcQH0fT2bED+A7M4eBdhzQ/DjCQ=
-github.com/BeamFoundry/rays v0.6.0-rc.2/go.mod h1:ufI7qnXKahVtze+etov3wERji1jpZmVS9ZMx/n1e5I4=
+github.com/BeamFoundry/rays v0.6.0 h1:tUuquqV7a7o2P+qFU4wmu6pfN0aHudcaneQA7qmpGX0=
+github.com/BeamFoundry/rays v0.6.0/go.mod h1:zTaR48DxBZX4+Pdn4msKrJvwkp8Exs7/rlztRGNo1Ns=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
