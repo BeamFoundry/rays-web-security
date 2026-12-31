@@ -116,8 +116,14 @@ prerelease: ## Preflight checks before cutting an RC on next (branch sync, go.mo
 	@MAKE_BIN="$(MAKE_CMD)" GO="$(GO)" ./scripts/release-preflight.sh prerelease
 
 .PHONY: release
-release: ## Preflight checks before cutting a stable release on main (branch state, gates, build, vulncheck)
+release: ## Preflight checks before cutting a stable release on main (branch state, go.mod dev-version check, gates, build, vulncheck)
 	@MAKE_BIN="$(MAKE_CMD)" GO="$(GO)" ./scripts/release-preflight.sh release
+
+##@ Release Promotion (Mutating)
+
+.PHONY: prepare-release
+prepare-release: ## Create a branch from next rebased linearly onto main (RELEASE_BRANCH, DROP_NEXT_RELEASES=1, RUN_CHECKS=1)
+	@MAKE_BIN="$(MAKE_CMD)" GO="$(GO)" ./scripts/prepare-release.sh
 
 ##@ Informative (Non-Gating)
 

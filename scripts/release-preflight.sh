@@ -15,429 +15,22 @@ SKIP_VULNCHECK="${SKIP_VULNCHECK:-0}"
 MAKE_BIN="${MAKE_BIN:-make}"
 GO_BIN="${GO:-go}"
 
-MAIN_RELEASE_REGEX='^chore\(main\): release '
-NEXT_RELEASE_REGEX='^chore\(next\): release '
-
-# Enforce a single standalone module graph across every preflight gate
+# Enforce a standalone module graph across every preflight gate
 # (ignoring any ambient go.work workspace file).
 export GOWORK=off
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$TMP_DIR"' EXIT
 
-step() {
-	printf '\n==> %s\n' "$1"
-}
-
-warn() {
-	printf 'WARNING: %s\n' "$1" >&2
-}
-
-fail() {
-	printf 'ERROR: %s\n' "$1" >&2
-	exit 1
-}
-
-require_clean_worktree() {
-	local message="$1"
-	local status_out
-	status_out="$(git status --porcelain)" || fail "Failed to inspect working tree via 'git status --porcelain'."
-	if [[ -n "$status_out" ]]; then
-		git status --short >&2 || true
-		fail "$message"
-	fi
-}
-
-# Extract full commit SHAs from genuine `git cherry-pick -x` footer lines in
-# commits in merge_base..target_ref. Only standalone anchored
-# `(cherry picked from commit <40-or-64-hex>)` lines inside a commit's trailing
-# footer paragraph (preceded by a blank line and containing only cherry-pick
-# markers and standard Git trailers, never quoted prose or the subject line)
-# are accepted.
-extract_cherry_picked_shas() {
-	local merge_base="$1"
-	local target_ref="$2"
-
-	local log_out
-	log_out="$(git log --format='%x1e%B' "${merge_base}..${target_ref}")" || {
-		echo "ERROR: Could not inspect commit log '${merge_base}..${target_ref}'." >&2
-		return 1
-	}
-
-	printf '%s\n' "$log_out" | awk '
-		function flush_commit(    end, start, i, line, sha, valid, count, shas) {
-			if (nlines <= 1) {
-				nlines = 0
-				return
-			}
-			end = nlines
-			while (end > 1 && lines[end] ~ /^[[:space:]]*$/) {
-				end--
-			}
-			# Locate the start of the final paragraph.
-			start = end
-			while (start > 1 && lines[start - 1] !~ /^[[:space:]]*$/) {
-				start--
-			}
-			# A conforming footer paragraph must not be the subject paragraph.
-			if (start <= 1) {
-				nlines = 0
-				return
-			}
-			valid = 1
-			count = 0
-			for (i = start; i <= end; i++) {
-				line = lines[i]
-				if (line ~ /^\(cherry picked from commit [0-9a-f]+\)$/) {
-					sha = line
-					sub(/^\(cherry picked from commit /, "", sha)
-					sub(/\)$/, "", sha)
-					if (length(sha) == 40 || length(sha) == 64) {
-						shas[++count] = sha
-						continue
-					}
-				}
-				if (line ~ /^[A-Za-z0-9][A-Za-z0-9-]*:[[:space:]]+/) {
-					continue
-				}
-				valid = 0
-				break
-			}
-			if (valid) {
-				for (i = 1; i <= count; i++) {
-					print shas[i]
-				}
-			}
-			nlines = 0
-		}
-		{
-			sub(/\r$/, "", $0)
-			if (substr($0, 1, 1) == "\036") {
-				flush_commit()
-				lines[++nlines] = substr($0, 2)
-				next
-			}
-			if (nlines > 0) {
-				lines[++nlines] = $0
-			}
-		}
-		END {
-			flush_commit()
-		}
-	'
-}
-
-sha_in_list() {
-	local sha="$1"
-	local list="$2"
-	local item
-	if [[ -z "$list" ]]; then
-		return 1
-	fi
-	while IFS= read -r item; do
-		[[ -n "$item" ]] || continue
-		if [[ "$sha" == "$item" ]]; then
-			return 0
-		fi
-	done <<< "$list"
-	return 1
-}
-
-# Expand acknowledged cherry-pick SHAs: include every directly acknowledged SHA
-# from target plus, for any acknowledged merge commit M in target..source, all
-# commits in M^1..M (the exact commit set applied by `git cherry-pick -x -m 1 M`).
-expand_acknowledged_shas() {
-	local target_ref="$1"
-	local source_ref="$2"
-	local merge_base="$3"
-
-	local picked_shas
-	picked_shas="$(extract_cherry_picked_shas "$merge_base" "$target_ref")" || return 1
-	if [[ -z "$picked_shas" ]]; then
-		return 0
-	fi
-
-	printf '%s\n' "$picked_shas"
-
-	local merges_out
-	merges_out="$(git rev-list --merges "${target_ref}..${source_ref}")" || {
-		echo "ERROR: 'git rev-list --merges ${target_ref}..${source_ref}' failed." >&2
-		return 1
-	}
-
-	local m
-	while IFS= read -r m; do
-		[[ -n "$m" ]] || continue
-		if sha_in_list "$m" "$picked_shas"; then
-			git rev-list "${m}^1..${m}" || {
-				echo "ERROR: 'git rev-list ${m}^1..${m}' failed." >&2
-				return 1
-			}
-		fi
-	done <<< "$merges_out"
-}
-
-# Print paths changed by a merge commit relative to an automatic remerge.
-# Uses `git show --remerge-diff` for 2-parent merges (excluding clean automatic
-# same-file merges while detecting conflict resolutions and manual/evil edits),
-# falling back to `git diff-tree --cc` for octopus merges (>2 parents).
-merge_resolution_files() {
-	local sha="$1"
-	local parents_line
-	parents_line="$(git rev-list --parents -n 1 "$sha")" || {
-		echo "ERROR: 'git rev-list --parents' failed for merge commit '${sha}'." >&2
-		return 1
-	}
-
-	local -a parts
-	read -r -a parts <<< "$parents_line"
-	if (( ${#parts[@]} > 3 )); then
-		git diff-tree --cc --no-commit-id -r --name-only "$sha" | sed '/^[[:space:]]*$/d' || {
-			echo "ERROR: 'git diff-tree --cc' failed for octopus merge commit '${sha}'." >&2
-			return 1
-		}
-		return 0
-	fi
-
-	git show --remerge-diff --format= --name-only "$sha" | sed '/^[[:space:]]*$/d' || {
-		echo "ERROR: 'git show --remerge-diff' failed for merge commit '${sha}'." >&2
-		return 1
-	}
-}
-
-# Print "<sha> <subject>" lines for non-merge commits in target..source that are
-# not yet present in target (matching both git cherry patch-IDs and verified
-# `git cherry-pick -x` footer SHAs, including commits covered by an acknowledged
-# mainline merge cherry-pick), excluding commits whose subject matches
-# ignore_regex.
-find_unsynced_commits() {
-	local target_ref="$1"
-	local source_ref="$2"
-	local ignore_regex="$3"
-
-	local merge_base
-	merge_base="$(git merge-base "$target_ref" "$source_ref")" || {
-		echo "ERROR: Could not determine merge-base between '${target_ref}' and '${source_ref}'." >&2
-		return 1
-	}
-
-	local acknowledged_shas
-	acknowledged_shas="$(expand_acknowledged_shas "$target_ref" "$source_ref" "$merge_base")" || return 1
-
-	local cherry_out
-	cherry_out="$(git cherry -v "$target_ref" "$source_ref")" || {
-		echo "ERROR: 'git cherry -v ${target_ref} ${source_ref}' failed." >&2
-		return 1
-	}
-
-	local line sign sha subject
-	while IFS= read -r line; do
-		[[ -n "$line" ]] || continue
-		sign="${line%% *}"
-		line="${line#* }"
-		sha="${line%% *}"
-		subject="${line#* }"
-
-		# Already present on target by patch-ID.
-		if [[ "$sign" != "+" ]]; then
-			continue
-		fi
-
-		# Skip release-please commits belonging to the source branch.
-		if [[ -n "$ignore_regex" && "$subject" =~ $ignore_regex ]]; then
-			continue
-		fi
-
-		# Skip commits explicitly synced via `git cherry-pick -x` (or covered by
-		# an acknowledged mainline merge cherry-pick).
-		if sha_in_list "$sha" "$acknowledged_shas"; then
-			continue
-		fi
-
-		printf '%s %s\n' "$sha" "$subject"
-	done <<< "$cherry_out"
-}
-
-# Print "<sha> <subject>" lines for merge commits in target..source that carry
-# merge-only / conflict-resolution changes (detected via `--remerge-diff`) and
-# are not acknowledged in target via a `git cherry-pick -x` footer, excluding
-# commits whose subject matches ignore_regex.
-find_unsynced_merges() {
-	local target_ref="$1"
-	local source_ref="$2"
-	local ignore_regex="$3"
-
-	local merge_base
-	merge_base="$(git merge-base "$target_ref" "$source_ref")" || {
-		echo "ERROR: Could not determine merge-base between '${target_ref}' and '${source_ref}'." >&2
-		return 1
-	}
-
-	local acknowledged_shas
-	acknowledged_shas="$(expand_acknowledged_shas "$target_ref" "$source_ref" "$merge_base")" || return 1
-
-	local merges_out
-	merges_out="$(git rev-list --merges --reverse "${target_ref}..${source_ref}")" || {
-		echo "ERROR: 'git rev-list --merges ${target_ref}..${source_ref}' failed." >&2
-		return 1
-	}
-
-	local sha res_files subject
-	while IFS= read -r sha; do
-		[[ -n "$sha" ]] || continue
-
-		res_files="$(merge_resolution_files "$sha")" || return 1
-		if [[ -z "$res_files" ]]; then
-			continue
-		fi
-
-		subject="$(git log -1 --format='%s' "$sha")" || {
-			echo "ERROR: Could not inspect subject for merge commit '${sha}'." >&2
-			return 1
-		}
-
-		if [[ -n "$ignore_regex" && "$subject" =~ $ignore_regex ]]; then
-			continue
-		fi
-
-		if sha_in_list "$sha" "$acknowledged_shas"; then
-			continue
-		fi
-
-		printf '%s %s\n' "$sha" "$subject"
-	done <<< "$merges_out"
-}
-
-# Compare require versions in <main_sha>:go.mod vs <head_sha>:go.mod.
-# Returns 0 if head_sha is at or ahead of main_sha, 1 if regressions are found
-# (printed to stdout), or 2 if go.mod cannot be inspected/parsed.
-check_gomod_regressions() {
-	local main_sha="$1"
-	local head_sha="$2"
-	local main_label="${3:-$main_sha}"
-	local main_mod="$TMP_DIR/main.go.mod"
-	local head_mod="$TMP_DIR/head.go.mod"
-	local main_printed="$TMP_DIR/main.printed"
-	local head_printed="$TMP_DIR/head.printed"
-
-	git show "${main_sha}:go.mod" > "$main_mod" || {
-		echo "ERROR: Could not read '${main_label}:go.mod' (${main_sha:0:7})." >&2
-		return 2
-	}
-	git show "${head_sha}:go.mod" > "$head_mod" || {
-		echo "ERROR: Could not read '${head_sha:0:7}:go.mod'." >&2
-		return 2
-	}
-
-	GOWORK=off "$GO_BIN" mod edit -print "$main_mod" > "$main_printed" || {
-		echo "ERROR: Could not parse '${main_label}:go.mod' with '${GO_BIN} mod edit'." >&2
-		return 2
-	}
-	GOWORK=off "$GO_BIN" mod edit -print "$head_mod" > "$head_printed" || {
-		echo "ERROR: Could not parse local go.mod with '${GO_BIN} mod edit'." >&2
-		return 2
-	}
-
-	local awk_rc=0
-	awk '
-		function parse_reqs(file, arr,    line, in_req, mod, ver) {
-			in_req = 0
-			while ((getline line < file) > 0) {
-				sub(/\/\/.*$/, "", line)
-				gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-				if (line == "") continue
-				if (line ~ /^require[[:space:]]*\($/) {
-					in_req = 1
-					continue
-				}
-				if (in_req) {
-					if (line == ")") {
-						in_req = 0
-						continue
-					}
-					split(line, f, /[[:space:]]+/)
-					if (f[1] != "" && f[2] != "") arr[f[1]] = f[2]
-					continue
-				}
-				if (line ~ /^require[[:space:]]+/) {
-					sub(/^require[[:space:]]+/, "", line)
-					split(line, f, /[[:space:]]+/)
-					if (f[1] != "" && f[2] != "") arr[f[1]] = f[2]
-				}
-			}
-			close(file)
-		}
-		function cmp_uint(x, y) {
-			sub(/^0+/, "", x); if (x == "") x = "0"
-			sub(/^0+/, "", y); if (y == "") y = "0"
-			if (length(x) != length(y)) return (length(x) > length(y)) ? 1 : -1
-			if (("" x) == ("" y)) return 0
-			return (("" x) > ("" y)) ? 1 : -1
-		}
-		function cmp_semver(a, b,    c, ap, bp, am, bm, ap_parts, bp_parts, an, bn, limit, ai, bi, anum, bnum, i) {
-			sub(/\+.*$/, "", a); sub(/\+.*$/, "", b)
-			sub(/^v/, "", a);    sub(/^v/, "", b)
-			ap = ""; bp = ""
-			if (index(a, "-") > 0) {
-				ap = substr(a, index(a, "-") + 1)
-				a = substr(a, 1, index(a, "-") - 1)
-			}
-			if (index(b, "-") > 0) {
-				bp = substr(b, index(b, "-") + 1)
-				b = substr(b, 1, index(b, "-") - 1)
-			}
-			split(a, am, "."); split(b, bm, ".")
-			for (i = 1; i <= 3; i++) {
-				c = cmp_uint(am[i], bm[i])
-				if (c != 0) return c
-			}
-			if (ap == "" && bp == "") return 0
-			if (ap == "") return 1
-			if (bp == "") return -1
-			if (("" ap) == ("" bp)) return 0
-
-			# SemVer 2.0.0 §11.4: compare dot-separated prerelease identifiers.
-			an = split(ap, ap_parts, ".")
-			bn = split(bp, bp_parts, ".")
-			limit = (an < bn) ? an : bn
-			for (i = 1; i <= limit; i++) {
-				ai = ap_parts[i]; bi = bp_parts[i]
-				if (("" ai) == ("" bi)) continue
-				anum = (ai ~ /^[0-9]+$/)
-				bnum = (bi ~ /^[0-9]+$/)
-				if (anum && bnum) {
-					c = cmp_uint(ai, bi)
-					if (c != 0) return c
-					continue
-				}
-				if (anum && !bnum) return -1
-				if (!anum && bnum) return 1
-				return (("" ai) > ("" bi)) ? 1 : -1
-			}
-			if (an != bn) return (an > bn) ? 1 : -1
-			return 0
-		}
-		BEGIN {
-			parse_reqs(ARGV[1], main_req)
-			parse_reqs(ARGV[2], head_req)
-			regressions = 0
-			for (mod in main_req) {
-				if ((mod in head_req) && cmp_semver(main_req[mod], head_req[mod]) > 0) {
-					printf "  %s: next has %s, %s has %s\n", mod, head_req[mod], ARGV[3], main_req[mod]
-					regressions++
-				}
-			}
-			exit (regressions > 0 ? 1 : 0)
-		}
-	' "$main_printed" "$head_printed" "$main_label" || awk_rc=$?
-	return "$awk_rc"
-}
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/release-lib.sh
+source "${SCRIPT_DIR}/release-lib.sh"
 
 print_commits_since_last_tag() {
 	local last_tag
-	last_tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+	last_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
 	if [[ -z "$last_tag" ]]; then
-		echo "No previous tag found reachable from HEAD."
+		echo "No previous root release tag found reachable from HEAD."
 		return
 	fi
 	local count
@@ -486,9 +79,11 @@ fi
 
 step "Verifying Git state for ${MODE} (expected branch: ${EXPECTED_BRANCH})"
 
-CURRENT_BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-if [[ "$CURRENT_BRANCH" != "$EXPECTED_BRANCH" ]]; then
-	fail "Must be on branch '${EXPECTED_BRANCH}' for 'make ${MODE}' (current: '${CURRENT_BRANCH:-DETACHED}')."
+REPO_ROOT="$(git rev-parse --show-toplevel)" || fail "Could not determine repository root directory."
+
+CURRENT_REF="$(git symbolic-ref --quiet HEAD 2>/dev/null || true)"
+if [[ "$CURRENT_REF" != "refs/heads/${EXPECTED_BRANCH}" ]]; then
+	fail "Must be on branch 'refs/heads/${EXPECTED_BRANCH}' for 'make ${MODE}' (current: '${CURRENT_REF:-DETACHED}')."
 fi
 
 require_clean_worktree "Working tree is not clean. Commit or stash changes before running 'make ${MODE}'."
@@ -501,8 +96,21 @@ if [[ "$LOCAL_SHA" != "$REMOTE_SHA" ]]; then
 fi
 echo "Branch '${EXPECTED_BRANCH}' is clean and matches '${EXPECTED_REF}' (${LOCAL_SHA:0:7})."
 
-# 3. For prerelease on next, require full history and all main maintenance commits & go.mod updates synced
-#    against the single captured MAIN_START_SHA revision.
+discovered_mods_file="$TMP_DIR/gomod_files.nul"
+discover_gomod_files "$LOCAL_SHA" > "$discovered_mods_file" || fail "Could not discover go.mod files at ${LOCAL_SHA:0:7}."
+GO_MOD_FILES=()
+while IFS= read -r -d '' mod_file; do
+	GO_MOD_FILES+=("$mod_file")
+done < "$discovered_mods_file"
+if (( ${#GO_MOD_FILES[@]} == 0 )); then
+	fail "No root or pkg/**/go.mod files found at ${LOCAL_SHA:0:7}."
+fi
+
+# 3. Mode-specific pre-gate checks:
+#    - prerelease on next: require full history and all main maintenance commits & go.mod updates synced
+#      against the single captured MAIN_START_SHA revision.
+#    - release on main: reject development dependency versions and local replaces in root and pkg/**/go.mod
+#      (unless explicitly exempted with exact `// x-release-please-version`).
 if [[ "$MODE" == "prerelease" ]]; then
 	is_shallow="$(git rev-parse --is-shallow-repository)" || fail "Could not determine whether repository is shallow."
 	if [[ "$is_shallow" == "true" ]]; then
@@ -535,36 +143,60 @@ if [[ "$MODE" == "prerelease" ]]; then
 	echo "All non-release commits (and merge-only changes) from ${MAIN_REF} (${MAIN_START_SHA:0:7}) are present on ${NEXT_BRANCH}."
 
 	step "Checking go.mod versions against ${MAIN_REF} (${MAIN_START_SHA:0:7})"
-	reg_status=0
-	regressions="$(check_gomod_regressions "$MAIN_START_SHA" "$LOCAL_SHA" "$MAIN_REF")" || reg_status=$?
-	if [[ "$reg_status" -eq 1 ]]; then
+	all_regressions=""
+	for mod_file in "${GO_MOD_FILES[@]}"; do
+		reg_status=0
+		regressions="$(check_gomod_regressions "$MAIN_START_SHA" "$LOCAL_SHA" "$mod_file" "$MAIN_REF")" || reg_status=$?
+		if [[ "$reg_status" -eq 1 ]]; then
+			all_regressions+="${regressions}"$'\n'
+		elif [[ "$reg_status" -ne 0 ]]; then
+			fail "Could not compare ${mod_file} against ${MAIN_REF} (${MAIN_START_SHA:0:7})."
+		fi
+	done
+	if [[ -n "$all_regressions" ]]; then
 		echo "Dependencies on ${MAIN_REF} (${MAIN_START_SHA:0:7}) are newer than on ${NEXT_BRANCH}:" >&2
-		echo "$regressions" >&2
+		printf '%s' "$all_regressions" >&2
 		fail "Sync go.mod updates from ${MAIN_REF} before cutting a prerelease."
-	elif [[ "$reg_status" -ne 0 ]]; then
-		fail "Could not compare go.mod against ${MAIN_REF} (${MAIN_START_SHA:0:7})."
 	fi
-	echo "go.mod is at or ahead of ${MAIN_REF} (${MAIN_START_SHA:0:7})."
+	echo "All go.mod files are at or ahead of ${MAIN_REF} (${MAIN_START_SHA:0:7})."
+else
+	step "Checking go.mod files for development dependency versions and local replaces"
+	all_dev_violations=""
+	for mod_file in "${GO_MOD_FILES[@]}"; do
+		dev_status=0
+		dev_violations="$(check_gomod_dev_versions "$LOCAL_SHA" "$mod_file")" || dev_status=$?
+		if [[ "$dev_status" -eq 1 ]]; then
+			all_dev_violations+="${dev_violations}"$'\n'
+		elif [[ "$dev_status" -ne 0 ]]; then
+			fail "Could not inspect ${mod_file} for development versions."
+		fi
+	done
+	if [[ -n "$all_dev_violations" ]]; then
+		echo "Found disallowed development dependency versions or local replaces:" >&2
+		printf '%s' "$all_dev_violations" >&2
+		fail "Replace development versions/local replaces with stable releases (or mark release-please-managed entries with exact '// x-release-please-version') before cutting a stable release."
+	fi
+	echo "All checked go.mod files (${GO_MOD_FILES[*]}) are free of disallowed development versions and local replaces."
 fi
 
 # 4. Run quality, cross-OS/no-CGO build, and vulnerability gates.
 step "Running read-only quality gates (make check)"
-"$MAKE_BIN" --no-print-directory check
+"$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory check
 
 step "Running cross-OS, no-CGO, and benchmark compile checks (make build-check)"
-"$MAKE_BIN" --no-print-directory build-check
+"$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory build-check
 
 if [[ "$SKIP_VULNCHECK" == "1" ]]; then
 	step "Skipping vulnerability scan (SKIP_VULNCHECK=1)"
 	warn "govulncheck was skipped via SKIP_VULNCHECK=1."
 else
 	step "Running vulnerability scan (make vulncheck)"
-	"$MAKE_BIN" --no-print-directory vulncheck
+	"$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory vulncheck
 fi
 
 # 5. Informative release summary (non-blocking).
 step "Checking for available direct go.mod updates (informative)"
-if outdated="$("$MAKE_BIN" --no-print-directory deps-outdated)"; then
+if outdated="$("$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory deps-outdated)"; then
 	if [[ -n "$outdated" ]]; then
 		echo "$outdated" | sed 's/^/  /'
 		if [[ "$MODE" == "prerelease" ]]; then
