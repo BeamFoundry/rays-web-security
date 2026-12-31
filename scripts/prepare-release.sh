@@ -139,6 +139,7 @@ if [[ "$MAIN_BRANCH" == "$NEXT_BRANCH" ]]; then
 fi
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "Must be run inside a Git working tree."
+REPO_ROOT="$(git rev-parse --show-toplevel)" || fail "Could not determine repository root directory."
 
 START_BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
 START_SHA="$(git rev-parse HEAD)"
@@ -358,9 +359,13 @@ if [[ "$rebase_rc" -ne 0 ]]; then
 	echo "" >&2
 	echo "ERROR: Rebase paused or failed on branch '${RELEASE_BRANCH}'." >&2
 	echo "Options:" >&2
-	echo "  1. Resolve conflicts, stage files, and continue:" >&2
+	echo "  1. Resolve conflicts, stage files, and continue (note: '${RELEASE_BRANCH}' remains UNAUDITED afterward;" >&2
+	echo "     post-rebase linear-history, go.mod, tree-equivalence, quality gates, and remote-drift checks will not have run):" >&2
 	echo "       git rebase --continue" >&2
-	echo "       git diff --stat $(shell_quote "$NEXT_REF") HEAD" >&2
+	echo "       git diff $(shell_quote "$NEXT_REF") HEAD" >&2
+	echo "       git rev-list --merges --count $(shell_quote "${MAIN_REF}..HEAD")   # must be 0" >&2
+	echo "       $(shell_quote "$MAKE_BIN") -C $(shell_quote "$REPO_ROOT") check && $(shell_quote "$MAKE_BIN") -C $(shell_quote "$REPO_ROOT") build-check" >&2
+	echo "       git fetch $(shell_quote "$REMOTE") && git rev-parse $(shell_quote "$MAIN_REF") $(shell_quote "$NEXT_REF")   # verify neither moved from ${MAIN_START_SHA:0:7} / ${NEXT_START_SHA:0:7}" >&2
 	echo "  2. Abort and clean up '${RELEASE_BRANCH}':" >&2
 	echo "       git rebase --abort" >&2
 	echo "       git checkout $(shell_quote "$START_REF_DISPLAY")" >&2
@@ -453,10 +458,10 @@ fi
 # 10. Optional quality gates on the prepared branch.
 if [[ "$RUN_CHECKS" == "1" ]]; then
 	step "Running read-only quality gates (make check)"
-	"$MAKE_BIN" --no-print-directory check
+	"$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory check
 
 	step "Running cross-OS, no-CGO, and benchmark compile checks (make build-check)"
-	"$MAKE_BIN" --no-print-directory build-check
+	"$MAKE_BIN" -C "$REPO_ROOT" --no-print-directory build-check
 fi
 
 # 11. Re-verify Git state and remote tips have not drifted while preparing the branch.
@@ -509,6 +514,7 @@ fi
 q_remote="$(shell_quote "$REMOTE")"
 q_main_branch="$(shell_quote "$MAIN_BRANCH")"
 q_release_branch="$(shell_quote "$RELEASE_BRANCH")"
+q_release_ref="$(shell_quote "refs/heads/${RELEASE_BRANCH}")"
 q_log_range="$(shell_quote "${MAIN_REF}..HEAD")"
 
 if git show-ref --verify --quiet "refs/heads/${MAIN_BRANCH}"; then
@@ -536,7 +542,7 @@ Next steps:
 
   2. Fast-forward local '${MAIN_BRANCH}' and push to '${REMOTE}':
        ${checkout_main_cmd}
-       git merge --ff-only ${q_release_branch}
+       git merge --ff-only ${q_release_ref}
        git push ${q_remote} ${q_main_branch}
 
   3. Run stable release preflight before merging the release-please PR on GitHub:
